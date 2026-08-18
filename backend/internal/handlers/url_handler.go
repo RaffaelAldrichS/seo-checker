@@ -145,41 +145,41 @@ func (h *URLHandler) Update(c *gin.Context) {
 		return
 	}
 
-		var urlObj models.URL
-		if err := h.db.First(&urlObj, "id = ?", id).Error; err != nil {
-			if err == gorm.ErrRecordNotFound {
-				SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
-			} else {
-				SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
-			}
-			return
-		}
-	
-		interval := req.CheckIntervalMinutes
-		if interval <= 0 {
-			interval = 1440 // Default to 1 day if invalid
-		}
-	
-		urlObj.Label = req.Label
-		urlObj.CheckIntervalMinutes = interval
-		urlObj.IsActive = *req.IsActive
-		urlObj.UpdatedAt = time.Now()
-	
-		if err := h.db.Save(&urlObj).Error; err != nil {
+	var urlObj models.URL
+	if err := h.db.First(&urlObj, "id = ?", id).Error; err != nil {
+		if err == gorm.ErrRecordNotFound {
+			SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
+		} else {
 			SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
-			return
 		}
-	
-		c.JSON(http.StatusOK, urlObj)
+		return
 	}
-	
-	func (h *URLHandler) Delete(c *gin.Context) {
-		idStr := c.Param("id")
-		id, err := uuid.Parse(idStr)
-		if err != nil {
-			SendError(c, http.StatusBadRequest, "Invalid UUID format", "INVALID_ID")
-			return
-		}
+
+	interval := req.CheckIntervalMinutes
+	if interval <= 0 {
+		interval = 1440 // Default to 1 day if invalid
+	}
+
+	urlObj.Label = req.Label
+	urlObj.CheckIntervalMinutes = interval
+	urlObj.IsActive = *req.IsActive
+	urlObj.UpdatedAt = time.Now()
+
+	if err := h.db.Save(&urlObj).Error; err != nil {
+		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		return
+	}
+
+	c.JSON(http.StatusOK, urlObj)
+}
+
+func (h *URLHandler) Delete(c *gin.Context) {
+	idStr := c.Param("id")
+	id, err := uuid.Parse(idStr)
+	if err != nil {
+		SendError(c, http.StatusBadRequest, "Invalid UUID format", "INVALID_ID")
+		return
+	}
 
 	var urlObj models.URL
 	if err := h.db.First(&urlObj, "id = ?", id).Error; err != nil {
