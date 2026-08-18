@@ -51,7 +51,11 @@ func (s *psiServiceImpl) RunAudit(ctx context.Context, targetURL string, strateg
 
 	// Fix CRITICAL: url.QueryEscape to prevent URL injection/breakage.
 	escapedURL := url.QueryEscape(targetURL)
-	apiURL := fmt.Sprintf("https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=%s&strategy=%s&category=performance&category=accessibility&category=best-practices&category=seo&key=%s", escapedURL, strategy, s.apiKey)
+	apiURL := fmt.Sprintf("https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=%s&strategy=%s&category=performance&category=accessibility&category=best-practices&category=seo", escapedURL, strategy)
+
+	if s.apiKey != "" {
+		apiURL += fmt.Sprintf("&key=%s", s.apiKey)
+	}
 
 	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
 	if err != nil {
@@ -122,4 +126,3 @@ func (s *psiServiceImpl) RunAudit(ctx context.Context, targetURL string, strateg
 
 	return audit, nil
 }
-

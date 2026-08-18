@@ -168,6 +168,10 @@ func TestTickSkipsInactiveURLs(t *testing.T) {
 	}
 	db.Create(&urlObj)
 
+	// GORM's default:true tag omits zero-value IsActive on INSERT (DB default applies),
+	// so force the column explicitly to guarantee the URL is inactive.
+	db.Model(&models.URL{}).Where("id = ?", urlObj.ID).Update("is_active", false)
+
 	s.Tick()
 
 	select {
