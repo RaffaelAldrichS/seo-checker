@@ -58,7 +58,7 @@ func (h *URLHandler) Create(c *gin.Context) {
 	}
 
 	if err := h.db.Create(&newURL).Error; err != nil {
-		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		SendDBError(c, err)
 		return
 	}
 
@@ -68,7 +68,7 @@ func (h *URLHandler) Create(c *gin.Context) {
 func (h *URLHandler) List(c *gin.Context) {
 	var urls []models.URL
 	if err := h.db.Order("created_at desc").Find(&urls).Error; err != nil {
-		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		SendDBError(c, err)
 		return
 	}
 
@@ -91,7 +91,7 @@ func (h *URLHandler) List(c *gin.Context) {
 		WHERE url_id IN ? AND status = 'done'
 		ORDER BY url_id, triggered_at DESC
 	`, urlIDs).Scan(&lastRuns).Error; err != nil {
-		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		SendDBError(c, err)
 		return
 	}
 
@@ -123,7 +123,7 @@ func (h *URLHandler) Get(c *gin.Context) {
 		if err == gorm.ErrRecordNotFound {
 			SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
 		} else {
-			SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+			SendDBError(c, err)
 		}
 		return
 	}
@@ -150,7 +150,7 @@ func (h *URLHandler) Update(c *gin.Context) {
 		if err == gorm.ErrRecordNotFound {
 			SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
 		} else {
-			SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+			SendDBError(c, err)
 		}
 		return
 	}
@@ -166,7 +166,7 @@ func (h *URLHandler) Update(c *gin.Context) {
 	urlObj.UpdatedAt = time.Now()
 
 	if err := h.db.Save(&urlObj).Error; err != nil {
-		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		SendDBError(c, err)
 		return
 	}
 
@@ -186,13 +186,13 @@ func (h *URLHandler) Delete(c *gin.Context) {
 		if err == gorm.ErrRecordNotFound {
 			SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
 		} else {
-			SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+			SendDBError(c, err)
 		}
 		return
 	}
 
 	if err := h.db.Delete(&urlObj).Error; err != nil {
-		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		SendDBError(c, err)
 		return
 	}
 
