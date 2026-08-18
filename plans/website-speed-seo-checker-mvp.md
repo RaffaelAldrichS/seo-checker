@@ -157,21 +157,21 @@ go test ./internal/database/... -v    # test connect + migrate
 
 ### Tasks
 
-- [ ] Buat `internal/services/psi_service.go` dengan interface:
+- [x] Buat `internal/services/psi_service.go` dengan interface:
   ```go
   type PSIService interface {
       RunAudit(ctx context.Context, targetURL string, strategy string) (*models.AuditRun, error)
   }
   ```
-- [ ] Implementasi `psiServiceImpl.RunAudit`:
+- [x] Implementasi `psiServiceImpl.RunAudit`:
   - Build request URL dengan query params
   - Set timeout 60 detik (PSI bisa lambat)
   - Parse response: ekstrak `categories.performance.score`, `accessibility`, `bestPractices`, `seo`
   - Ekstrak `audits`: `largest-contentful-paint`, `cumulative-layout-shift`, `total-blocking-time`, `interactive`, `server-response-time`, `first-contentful-paint`
   - Map ke `AuditRun` struct, set `RawJSON` ke full response bytes
   - Handle HTTP 429 (rate limit) → return typed error `ErrRateLimited`
-- [ ] Buat `internal/services/psi_types.go` dengan struct response PSI (json unmarshal target)
-- [ ] Unit test dengan mock HTTP server (httptest.NewServer) untuk:
+- [x] Buat `internal/services/psi_types.go` dengan struct response PSI (json unmarshal target)
+- [x] Unit test dengan mock HTTP server (httptest.NewServer) untuk:
   - Successful audit response
   - HTTP 429 rate limit
   - Network timeout
@@ -233,15 +233,15 @@ Health:
 
 ### Tasks
 
-- [ ] Buat `internal/handlers/url_handler.go` — CRUD handlers untuk URLs
-- [ ] Buat `internal/handlers/audit_handler.go` — handlers untuk audit:
+- [x] Buat `internal/handlers/url_handler.go` — CRUD handlers untuk URLs
+- [x] Buat `internal/handlers/audit_handler.go` — handlers untuk audit:
   - `TriggerAudit`: insert AuditRun dengan status "pending", kirim ke job channel, return 202
   - `GetAuditHistory`: query `audit_runs` ORDER BY `triggered_at DESC`, support `?limit=50&offset=0`
   - `GetAuditDetail`: return single AuditRun termasuk `raw_json`
-- [ ] Buat `internal/handlers/middleware.go` — CORS middleware (allow `ALLOWED_ORIGINS`)
-- [ ] Buat `cmd/server/main.go` — wire semua: DB, PSI service, scheduler, router
-- [ ] Validation: URL harus valid HTTP/HTTPS, label max 100 char
-- [ ] Error responses dalam format JSON: `{"error": "message", "code": "ERROR_CODE"}`
+- [x] Buat `internal/handlers/middleware.go` — CORS middleware (allow `ALLOWED_ORIGINS`)
+- [x] Buat `cmd/server/main.go` — wire semua: DB, PSI service, scheduler, router
+- [x] Validation: URL harus valid HTTP/HTTPS, label max 100 char
+- [x] Error responses dalam format JSON: `{"error": "message", "code": "ERROR_CODE"}`
 
 ### Async Audit Pattern
 
@@ -526,6 +526,9 @@ Jika ada perubahan requirement selama development:
 ### Change Log
 
 - **Audit Step 1&2:** Added `LastAuditAt` to `models.URL`. Fixed PSI mapping (TTI -> INP). Added TODOs: CORS middleware, graceful shutdown logic, rate limiter, env validation. (2026-08-18)
+- **Step 3 (PageSpeed Insights Service) Implementation:** Completed all tasks for PSI service including DTO mapping, error mapping, connection pooling, and tests. (2026-08-18)
+- **Fixes:** Hardcoded DB credentials removed, PSI API injection patched, Tailwind v4 migration, fixed ESM/require issues, improved backend error handling & connection pooling. (2026-08-18)
+- **Step 4 (API Handlers) Fixes:** Implemented concurrent worker pool in `StartAuditWorker` to prevent queue blockage, removed `x/sync` dependency for cleaner implementation. Configured GORM logger level via `GIN_MODE`. Fixed .env.example secret placeholders. (2026-08-18)
 
 ---
 

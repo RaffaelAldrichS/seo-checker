@@ -1,0 +1,267 @@
+package handlers_test
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/google/uuid"
+	"github.com/yourhandle/seo-checker/internal/database"
+	"github.com/yourhandle/seo-checker/internal/handlers"
+	"github.com/yourhandle/seo-checker/internal/models"
+	"gorm.io/gorm"
+)
+
+type mockPSIService struct{}
+
+func (m *mockPSIService) RunAudit(ctx context.Context, targetURL string, strategy string) (*models.AuditRun, error) {
+	val := 90.0
+	return &models.AuditRun{
+		PerformanceScore:   &val,
+		AccessibilityScore: &val,
+		BestPracticesScore: &val,
+		SEOScore:           &val,
+		Status:             "done",
+	}, nil
+}
+
+func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, chan handlers.AuditJob, func()) {
+	t.Helper()
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set — skipping integration test")
+	}
+
+	db, cleanup, err := database.Connect(dsn)
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping integration test", err)
+	}
+
+	// Clean up tables before tests
+	db.Exec("TRUNCATE urls, audit_runs CASCADE")
+
+	if err := database.AutoMigrate(db); err != nil {
+		cleanup()
+		t.Fatalf("AutoMigrate: %v", err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	router := gin.Default()
+
+	jobChan := make(chan handlers.AuditJob, 50)
+	psiService := &mockPSIService{}
+
+	urlHandler := handlers.NewURLHandler(db)
+	auditHandler := handlers.NewAuditHandler(db, psiService, jobChan)
+
+	api := router.Group("/api/v1")
+	{
+		api.POST("/urls", urlHandler.Create)
+		api.GET("/urls", urlHandler.List)
+		api.GET("/urls/:id", urlHandler.Get)
+		api.PUT("/urls/:id", urlHandler.Update)
+		api.DELETE("/urls/:id", urlHandler.Delete)
+
+		api.POST("/urls/:url_id/audits", auditHandler.TriggerAudit)
+		api.GET("/urls/:url_id/audits", auditHandler.GetAuditHistory)
+		api.GET("/audits/:id", auditHandler.GetAuditDetail)
+	}
+
+	return router, db, jobChan, func() {
+		cleanup()
+	}
+}
+
+func TestURLHandlers(t *testing.T) {
+	router, db, _, cleanup := setupTestRouter(t)
+	defer cleanup()
+
+	// 1. Create URL
+	t.Run("Create URL", func(t *testing.T) {
+		payload := map[string]interface{}{
+			"label":                  "Test Label",
+			"url":                    "https://example.com",
+			"check_interval_minutes": 60,
+		}
+		body, _ := json.Marshal(payload)
+		req, _ := http.NewRequest("POST", "/api/v1/urls", bytes.NewBuffer(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusCreated {
+			t.Fatalf("expected 201, got %d", w.Code)
+		}
+
+		var createdURL models.URL
+		if err := json.Unmarshal(w.Body.Bytes(), &createdURL); err != nil {
+			t.Fatal(err)
+		}
+		if createdURL.Label != "Test Label" || createdURL.URL != "https://example.com" {
+			t.Errorf("unexpected response content: %s", w.Body.String())
+		}
+	})
+
+	// 2. List URLs
+	t.Run("List URLs", func(t *testing.T) {
+		req, _ := http.NewRequest("GET", "/api/v1/urls", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", w.Code)
+		}
+		var urls []models.URL
+		if err := json.Unmarshal(w.Body.Bytes(), &urls); err != nil {
+			t.Fatal(err)
+		}
+		if len(urls) != 1 {
+			t.Errorf("expected 1 url, got %d", len(urls))
+		}
+	})
+
+	// 3. Get URL detail
+	var createdID uuid.UUID
+	db.Model(&models.URL{}).Select("id").First(&createdID)
+
+	t.Run("Get URL Detail", func(t *testing.T) {
+		req, _ := http.NewRequest("GET", "/api/v1/urls/"+createdID.String(), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", w.Code)
+		}
+	})
+
+	// 4. Update URL
+	t.Run("Update URL", func(t *testing.T) {
+		tBool := false
+		payload := map[string]interface{}{
+			"label":                  "Updated Label",
+			"check_interval_minutes": 120,
+			"is_active":              &tBool,
+		}
+		body, _ := json.Marshal(payload)
+		req, _ := http.NewRequest("PUT", "/api/v1/urls/"+createdID.String(), bytes.NewBuffer(body))
+		req.Header.Set("Content-Type", "application/json")
+
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", w.Code)
+		}
+
+		var updated models.URL
+		json.Unmarshal(w.Body.Bytes(), &updated)
+		if updated.Label != "Updated Label" || updated.IsActive != false {
+			t.Errorf("URL not updated properly")
+		}
+	})
+
+	// 5. Delete URL
+	t.Run("Delete URL", func(t *testing.T) {
+		req, _ := http.NewRequest("DELETE", "/api/v1/urls/"+createdID.String(), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", w.Code)
+		}
+
+		// Ensure it's deleted
+		var count int64
+		db.Model(&models.URL{}).Count(&count)
+		if count != 0 {
+			t.Errorf("expected count 0, got %d", count)
+		}
+	})
+}
+
+func TestAuditHandlers(t *testing.T) {
+	router, db, jobChan, cleanup := setupTestRouter(t)
+	defer cleanup()
+
+	// Seed URL
+	testURL := models.URL{
+		ID:                   uuid.New(),
+		Label:                "Test",
+		URL:                  "https://test.com",
+		CheckIntervalMinutes: 60,
+		IsActive:             true,
+	}
+	db.Create(&testURL)
+
+	// 1. Trigger Audit
+	var auditID uuid.UUID
+	t.Run("Trigger Audit (async)", func(t *testing.T) {
+		req, _ := http.NewRequest("POST", "/api/v1/urls/"+testURL.ID.String()+"/audits", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusAccepted { // Expect 202
+			t.Fatalf("expected 202, got %d", w.Code)
+		}
+
+		var run models.AuditRun
+		if err := json.Unmarshal(w.Body.Bytes(), &run); err != nil {
+			t.Fatal(err)
+		}
+		if run.Status != "pending" {
+			t.Errorf("expected status 'pending', got '%s'", run.Status)
+		}
+		auditID = run.ID
+
+		// Ensure job was sent to channel
+		select {
+		case job := <-jobChan:
+			if job.URLID != testURL.ID || job.AuditRunID != auditID {
+				t.Errorf("mismatch job payload")
+			}
+		case <-time.After(1 * time.Second):
+			t.Error("job not received in channel")
+		}
+	})
+
+	// 2. Get Audit History
+	t.Run("Get Audit History", func(t *testing.T) {
+		req, _ := http.NewRequest("GET", "/api/v1/urls/"+testURL.ID.String()+"/audits?limit=10", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", w.Code)
+		}
+
+		var runs []models.AuditRun
+		json.Unmarshal(w.Body.Bytes(), &runs)
+		if len(runs) != 1 {
+			t.Errorf("expected 1 run, got %d", len(runs))
+		}
+	})
+
+	// 3. Get Audit Detail
+	t.Run("Get Audit Detail", func(t *testing.T) {
+		req, _ := http.NewRequest("GET", "/api/v1/audits/"+auditID.String(), nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusOK {
+			t.Fatalf("expected 200, got %d", w.Code)
+		}
+
+		var run models.AuditRun
+		json.Unmarshal(w.Body.Bytes(), &run)
+		if run.ID != auditID {
+			t.Errorf("mismatch audit id")
+		}
+	})
+}

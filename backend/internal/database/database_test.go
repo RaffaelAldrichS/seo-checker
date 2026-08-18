@@ -13,7 +13,7 @@ func testDB(t *testing.T) (*gorm.DB, func() error) {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
-		dsn = "host=localhost user=postgres password=123123123 dbname=postgres port=5432 sslmode=disable TimeZone=UTC"
+		t.Skip("TEST_DATABASE_URL not set — skipping integration test")
 	}
 	db, cleanup, err := database.Connect(dsn)
 	if err != nil {
