@@ -5,11 +5,13 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"time"
 
 	"github.com/yourhandle/seo-checker/internal/models"
+	"gorm.io/datatypes"
 )
 
 var ErrRateLimited = errors.New("rate limited by Google PSI API")
@@ -69,8 +71,13 @@ func (s *psiServiceImpl) RunAudit(ctx context.Context, targetURL string, strateg
 		return nil, fmt.Errorf("psi api returned status: %d", resp.StatusCode)
 	}
 
+	rawBytes, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, fmt.Errorf("read psi response body: %w", err)
+	}
+
 	var psiResp PSIResponse
-	if err := json.NewDecoder(resp.Body).Decode(&psiResp); err != nil {
+	if err := json.Unmarshal(rawBytes, &psiResp); err != nil {
 		return nil, fmt.Errorf("decode psi response: %w", err)
 	}
 
@@ -80,32 +87,35 @@ func (s *psiServiceImpl) RunAudit(ctx context.Context, targetURL string, strateg
 	}
 
 	// Helper to safely get score
-	getScore := func(c *CategoryScore) float64 {
+	getScore := func(c *CategoryScore) *float64 {
 		if c == nil {
-			return 0
+			return nil
 		}
-		return c.Score * 100
+		score := c.Score * 100
+		return &score
 	}
 
 	// Helper to safely get numeric value
-	getVal := func(a *AuditResult) float64 {
+	getVal := func(a *AuditResult) *float64 {
 		if a == nil {
-			return 0
+			return nil
 		}
-		return a.NumericValue
+		val := a.NumericValue
+		return &val
 	}
 
 	audit := &models.AuditRun{
-		PerformanceScore:   ptr(getScore(res.Categories.Performance)),
-		AccessibilityScore: ptr(getScore(res.Categories.Accessibility)),
-		BestPracticesScore: ptr(getScore(res.Categories.BestPractices)),
-		SEOScore:           ptr(getScore(res.Categories.SEO)),
-		LCP:                ptr(getVal(res.Audits.LargestContentfulPaint)),
-		CLS:                ptr(getVal(res.Audits.CumulativeLayoutShift)),
-		TBT:                ptr(getVal(res.Audits.TotalBlockingTime)),
-		INP:                ptr(getVal(res.Audits.InteractionToNextPaint)),
-		TTFB:               ptr(getVal(res.Audits.ServerResponseTime)),
-		FCP:                ptr(getVal(res.Audits.FirstContentfulPaint)),
+		PerformanceScore:   getScore(res.Categories.Performance),
+		AccessibilityScore: getScore(res.Categories.Accessibility),
+		BestPracticesScore: getScore(res.Categories.BestPractices),
+		SEOScore:           getScore(res.Categories.SEO),
+		LCP:                getVal(res.Audits.LargestContentfulPaint),
+		CLS:                getVal(res.Audits.CumulativeLayoutShift),
+		TBT:                getVal(res.Audits.TotalBlockingTime),
+		INP:                getVal(res.Audits.InteractionToNextPaint),
+		TTFB:               getVal(res.Audits.ServerResponseTime),
+		FCP:                getVal(res.Audits.FirstContentfulPaint),
+		RawJSON:            datatypes.JSON(rawBytes),
 		Source:             "api",
 		Status:             "done",
 	}
@@ -113,6 +123,3 @@ func (s *psiServiceImpl) RunAudit(ctx context.Context, targetURL string, strateg
 	return audit, nil
 }
 
-func ptr(f float64) *float64 {
-	return &f
-}
