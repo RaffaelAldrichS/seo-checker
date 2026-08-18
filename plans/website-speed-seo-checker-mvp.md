@@ -288,7 +288,7 @@ curl -X POST http://localhost:8080/api/v1/urls \
 
 ### Tasks
 
-- [ ] Buat `internal/scheduler/scheduler.go` dengan struct `Scheduler`:
+- [x] Buat `internal/scheduler/scheduler.go` dengan struct `Scheduler`:
   ```go
   type Scheduler struct {
       db         *gorm.DB
@@ -298,9 +298,9 @@ curl -X POST http://localhost:8080/api/v1/urls \
       done       chan struct{}
   }
   ```
-- [ ] Method `Start()` — jalankan goroutine, ticker setiap 1 menit
-- [ ] Method `Stop()` — close done channel, tunggu goroutine selesai
-- [ ] Method `tick()` — query URLs aktif yang perlu re-check:
+- [x] Method `Start()` — jalankan goroutine, ticker setiap 1 menit
+- [x] Method `Stop()` — close done channel, tunggu goroutine selesai
+- [x] Method `tick()` — query URLs aktif yang perlu re-check:
   ```sql
   SELECT * FROM urls
   WHERE is_active = true
@@ -310,10 +310,10 @@ curl -X POST http://localhost:8080/api/v1/urls \
     OR last_audit_at + (check_interval_minutes * INTERVAL '1 minute') <= NOW()
   )
   ```
-- [ ] Tambah field `LastAuditAt` (nullable timestamptz) ke model `URL`
-- [ ] Update `last_audit_at` setelah audit selesai
-- [ ] Prevent double-schedule: skip URL yang sudah ada `audit_run` dengan status "pending" atau "running"
-- [ ] Test: scheduler dengan mock ticker dan mock PSI service
+- [x] Tambah field `LastAuditAt` (nullable timestamptz) ke model `URL`
+- [x] Update `last_audit_at` setelah audit selesai
+- [x] Prevent double-schedule: skip URL yang sudah ada `audit_run` dengan status "pending" atau "running"
+- [x] Test: scheduler dengan mock ticker dan mock PSI service
 
 ### Verification
 
@@ -337,20 +337,20 @@ cd backend && go test ./internal/scheduler/... -v
 
 ### Tasks
 
-- [ ] Setup Tailwind CSS + `@tailwindcss/forms` plugin
-- [ ] Buat `src/api/client.ts` — axios instance dengan base URL dari env, interceptor untuk error handling
-- [ ] Buat `src/api/urls.ts` — fungsi API: `getUrls()`, `createUrl()`, `updateUrl()`, `deleteUrl()`
-- [ ] Buat `src/api/audits.ts` — fungsi API: `triggerAudit()`, `getAuditHistory()`, `getAuditDetail()`, `pollAuditStatus()`
-- [ ] Buat `src/types/index.ts` — TypeScript interfaces untuk `URL`, `AuditRun`, `ApiResponse`
-- [ ] Buat Pinia store `src/stores/urlStore.ts` — state + actions untuk URL CRUD
-- [ ] Buat Pinia store `src/stores/auditStore.ts` — state + actions untuk audit, termasuk polling logic
-- [ ] Buat pages:
-  - `src/pages/DashboardPage.vue` — grid card URL dengan skor terakhir (4 kategori), tombol "Check Now"
-  - `src/pages/AddUrlPage.vue` — form tambah URL (label, URL, interval)
-  - `src/pages/UrlDetailPage.vue` — tombol trigger audit + status indicator saat audit running
-- [ ] Buat `src/components/ScoreBadge.vue` — badge warna (merah <50, oranye 50-89, hijau 90+) untuk tiap score
-- [ ] Buat `src/components/AuditStatusIndicator.vue` — spinner saat pending/running, checkmark saat done
-- [ ] Setup Vue Router: `/`, `/urls/new`, `/urls/:id`
+- [x] Setup Tailwind CSS + `@tailwindcss/forms` plugin
+- [x] Buat `src/api/client.ts` — axios instance dengan base URL dari env, interceptor untuk error handling
+- [x] Buat `src/api/urls.ts` — fungsi API: `getUrls()`, `createUrl()`, `updateUrl()`, `deleteUrl()`
+- [x] Buat `src/api/audits.ts` — fungsi API: `triggerAudit()`, `getAuditHistory()`, `getAuditDetail()`, `pollAuditStatus()`
+- [x] Buat `src/types/index.ts` — TypeScript interfaces untuk `URL`, `AuditRun`, `ApiResponse`
+- [x] Buat Pinia store `src/stores/urlStore.ts` — state + actions untuk URL CRUD
+- [x] Buat Pinia store `src/stores/auditStore.ts` — state + actions untuk audit, termasuk polling logic
+- [x] Buat pages:
+  - [x] `src/pages/DashboardPage.vue` — grid card URL dengan skor terakhir (4 kategori), tombol "Check Now"
+  - [x] `src/pages/AddUrlPage.vue` — form tambah URL (label, URL, interval)
+  - [x] `src/pages/UrlDetailPage.vue` — tombol trigger audit + status indicator saat audit running
+- [x] Buat `src/components/ScoreBadge.vue` — badge warna (merah <50, oranye 50-89, hijau 90+) untuk tiap score
+- [x] Buat `src/components/AuditStatusIndicator.vue` — spinner saat pending/running, checkmark saat done
+- [x] Setup Vue Router: `/`, `/urls/new`, `/urls/:id`
 
 ### Polling Pattern (di auditStore)
 
@@ -397,18 +397,18 @@ npm run build   # must produce dist/ tanpa error
 
 ### Tasks
 
-- [ ] Install `chart.js` + `vue-chartjs` (atau `lightweight` alternative: `recharts`-style dengan SVG manual)
-- [ ] Buat `src/components/ScoreHistoryChart.vue` — line chart dengan 4 series (Performance, Accessibility, Best Practices, SEO), X-axis waktu, Y-axis 0-100
-- [ ] Buat `src/components/CoreWebVitalsChart.vue` — bar chart untuk LCP, CLS, TBT, INP, FCP, TTFB (nilai aktual, bukan score 0-100)
-- [ ] Buat `src/pages/AuditHistoryPage.vue`:
+- [x] Install `chart.js` + `vue-chartjs` (atau `lightweight` alternative: `recharts`-style dengan SVG manual)
+- [x] Buat `src/components/ScoreHistoryChart.vue` — line chart dengan 4 series (Performance, Accessibility, Best Practices, SEO), X-axis waktu, Y-axis 0-100
+- [x] Buat `src/components/CoreWebVitalsChart.vue` — bar chart untuk LCP, CLS, TBT, INP, FCP, TTFB (nilai aktual, bukan score 0-100)
+- [x] Buat `src/pages/AuditHistoryPage.vue`:
   - Line chart tren skor (filter: 7 hari / 30 hari / all)
   - Tabel riwayat: kolom tanggal, P, A, BP, SEO, status — klik baris → detail
-- [ ] Buat `src/pages/AuditDetailPage.vue`:
+- [x] Buat `src/pages/AuditDetailPage.vue`:
   - 4 score card besar (dengan warna)
   - Core Web Vitals metrics
   - (Opsional) Toggle untuk lihat raw JSON Lighthouse recommendations
-- [ ] Update router: tambah `/urls/:urlId/history` dan `/audits/:auditId`
-- [ ] Update DashboardPage: link "View History" per URL card
+- [x] Update router: tambah `/urls/:urlId/history` dan `/audits/:auditId`
+- [x] Update DashboardPage: link "View History" per URL card
 
 ### Chart Color Scheme
 
@@ -443,20 +443,20 @@ npm run build
 
 ### Tasks
 
-- [ ] Buat `backend/Dockerfile` — multi-stage build (builder: `golang:1.22-alpine`, runner: `alpine:3.19`)
-- [ ] Buat `frontend/Dockerfile` — stage 1: `node:20-alpine` build, stage 2: `nginx:alpine` serve `/dist`
-- [ ] Buat `frontend/nginx.conf` — SPA config (try_files $uri /index.html), proxy `/api` ke backend
-- [ ] Update `docker-compose.yml` dengan service:
-  - `postgres` (existing)
-  - `backend` — depends_on postgres, env vars dari `.env`
-  - `frontend` — depends_on backend (optional), expose port 80
-- [ ] Buat `backend/cmd/server/main.go` — graceful shutdown (SIGTERM → Stop scheduler → Close DB)
-- [ ] Buat `.env.example` lengkap dengan dokumentasi tiap variabel
-- [ ] Smoke test script `scripts/smoke-test.sh`:
+- [x] Buat `backend/Dockerfile` — multi-stage build (builder: `golang:1.25-alpine` — plan tulis 1.22 tapi `go.mod` require ≥1.25.1, runner: `alpine:3.19` + `tzdata` untuk `TimeZone=Asia/Jakarta`)
+- [x] Buat `frontend/Dockerfile` — stage 1: `node:20-alpine` build, stage 2: `nginx:alpine` serve `/dist`
+- [x] Buat `frontend/nginx.conf` — SPA config (try_files $uri /index.html), proxy `/api` ke backend (pakai `resolver` + variable upstream agar tak crash saat backend down)
+- [x] Update `docker-compose.yml` dengan service:
+  - `postgres` (existing) — named volume `pgdata` + `${POSTGRES_PORT:-5432}` agar tak tabrak Postgres lokal
+  - `backend` — depends_on postgres (healthy), env vars, healthcheck, non-root user
+  - `frontend` — depends_on backend (healthy), expose port 80
+- [x] Buat `backend/cmd/server/main.go` — graceful shutdown (SIGTERM → Stop scheduler → Close DB)
+- [x] Buat `.env.example` lengkap dengan dokumentasi tiap variabel
+- [x] Smoke test script `scripts/smoke-test.sh`:
   ```bash
   # POST URL, trigger audit (dengan PSI_API_KEY valid), poll hingga done, assert status=done
   ```
-- [ ] Update README.md dengan:
+- [x] Update README.md dengan:
   - Quick start (5 langkah)
   - Cara dapat PSI API key
   - Penjelasan variabel environment
@@ -488,14 +488,14 @@ docker compose down
 
 Setiap step WAJIB menghindari:
 
-- [ ] **Blocking HTTP di handler** — PSI call harus via job channel, bukan inline di handler
-- [ ] **PSI API key di-hardcode** — harus dari environment variable
-- [ ] **No timeout pada HTTP client** — PSI call harus ada context timeout (60s)
-- [ ] **N+1 query** — list URL + last audit harus pakai single JOIN query, bukan loop
-- [ ] **AutoMigrate di production** — oke untuk MVP, tapi flag dengan `APP_ENV=development` guard
-- [ ] **Missing CORS** — frontend dan backend beda port, wajib CORS middleware
-- [ ] **Goroutine leak** — scheduler goroutine harus bisa di-stop via channel
-- [ ] **No error handling on PSI 429** — harus return `ErrRateLimited` dan log, bukan panic
+- [x] **Blocking HTTP di handler** — PSI call harus via job channel, bukan inline di handler
+- [x] **PSI API key di-hardcode** — harus dari environment variable
+- [x] **No timeout pada HTTP client** — PSI call harus ada context timeout (60s)
+- [x] **N+1 query** — list URL + last audit harus pakai single JOIN query, bukan loop
+- [x] **AutoMigrate di production** — oke untuk MVP, tapi flag dengan `APP_ENV=development` guard
+- [x] **Missing CORS** — frontend dan backend beda port, wajib CORS middleware
+- [x] **Goroutine leak** — scheduler goroutine harus bisa di-stop via channel
+- [x] **No error handling on PSI 429** — harus return `ErrRateLimited` dan log, bukan panic
 
 ---
 
@@ -529,6 +529,8 @@ Jika ada perubahan requirement selama development:
 - **Step 3 (PageSpeed Insights Service) Implementation:** Completed all tasks for PSI service including DTO mapping, error mapping, connection pooling, and tests. (2026-08-18)
 - **Fixes:** Hardcoded DB credentials removed, PSI API injection patched, Tailwind v4 migration, fixed ESM/require issues, improved backend error handling & connection pooling. (2026-08-18)
 - **Step 5 (Cron Scheduler) Implementation:** Implemented in-process scheduler using `robfig/cron/v3` logic with `time.Ticker`, query-based due-check, and async job enqueuing. Added `scheduler_test.go` with lifecycle and integration tests (Postgres-dependent). Wired to `main.go` with graceful shutdown. (2026-08-18)
+- **Step 7 (Charts & History) Implementation:** Custom SVG charts (no chart.js — DESIGN.md line-style category treatment). Added `src/utils/{dateRange,chartData,format}.ts` + vitest (23 tests, TDD red-green). `ScoreHistoryChart.vue` (4 series: solid/dashed/dotted/thin, thresholds 50/90, tooltip, reduced-motion). `CoreWebVitalsChart.vue` (real units, per-metric target bars). `AuditHistoryPage.vue` + `AuditDetailPage.vue`, real router routes (was stubs). Fixed `api/audits.ts` response-shape mismatch with backend contract (backend returns plain array/object). Dashboard row → View History. (2026-08-18)
+- **Step 8 (Docker + Polish) Implementation:** `backend/Dockerfile` (multi-stage golang:1.25-alpine→alpine:3.19, non-root, `tzdata`; builder 1.25 karena go.mod butuh ≥1.25.1 bukan 1.22 di plan). `frontend/Dockerfile` (node:20-alpine build → nginx:alpine). `frontend/nginx.conf` SPA + proxy `/api` via `resolver`+variable upstream (fix nginx `[emerg] host not found in upstream`). `docker-compose.yml`: +backend (healthcheck `wget /health`) +frontend, postgres named volume + `${POSTGRES_PORT:-5432}`, `version:` obsolete dihapus. `scripts/smoke-test.sh`, `.env.example` didokumentasikan, README lengkap, `.dockerignore` kedua sisi, Makefile +`smoke`. Verified: images build, stack up (postgres→5433), `/health` + `/api/v1` via nginx, SPA deep-link 200, smoke flow ke audit (fail wajar tanpa PSI key), graceful shutdown SIGTERM bersih, browser QA produksi 13/13 real checks. (2026-08-18)
 
 ---
 

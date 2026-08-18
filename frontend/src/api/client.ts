@@ -7,6 +7,12 @@ export const apiClient = axios.create({
   },
 });
 
+// Optional bearer token (build-time) so a protected backend stays reachable.
+const apiToken = import.meta.env.VITE_API_TOKEN as string | undefined;
+if (apiToken) {
+  apiClient.defaults.headers.common.Authorization = `Bearer ${apiToken}`;
+}
+
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {

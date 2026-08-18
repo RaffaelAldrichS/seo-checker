@@ -5,7 +5,7 @@ import { useUrlStore } from '../stores/urlStore';
 import { useAuditStore } from '../stores/auditStore';
 import BaseButton from '../components/ui/BaseButton.vue';
 import BaseBadge from '../components/ui/BaseBadge.vue';
-import { PhClock, PhPlus } from '@phosphor-icons/vue';
+import { PhClock, PhPlus, PhChartLine } from '@phosphor-icons/vue';
 import { formatDistanceToNow } from 'date-fns';
 
 const router = useRouter();
@@ -56,7 +56,7 @@ const aggregateScore = computed(() => {
         <p class="text-text-secondary mt-1 text-sm">Monitor your websites and track performance over time.</p>
       </div>
       <BaseButton variant="primary" @click="router.push('/urls/new')">
-        <Plus weight="bold" class="w-4 h-4" />
+        <PhPlus weight="bold" class="w-4 h-4" />
         Add Monitor
       </BaseButton>
     </header>
@@ -70,7 +70,7 @@ const aggregateScore = computed(() => {
       <div class="text-lg font-medium text-text-primary mb-2 tracking-tight">NO MONITORS YET</div>
       <p class="text-text-secondary text-sm mb-6 max-w-sm text-center">Add your first website to establish a performance baseline.</p>
       <BaseButton variant="primary" @click="router.push('/urls/new')">
-        <Plus weight="bold" class="w-4 h-4" />
+        <PhPlus weight="bold" class="w-4 h-4" />
         Add Monitor
       </BaseButton>
     </div>
@@ -137,6 +137,10 @@ const aggregateScore = computed(() => {
                   <div class="flex items-center justify-end gap-2" @click.stop>
                     <BaseButton variant="secondary" class="!px-3 !py-1.5 !text-xs" @click="handleCheckNow(url.id)">
                       Check Now
+                    </BaseButton>
+                    <BaseButton variant="secondary" class="!px-3 !py-1.5 !text-xs" @click="router.push(`/urls/${url.id}/history`)">
+                      <PhChartLine class="w-3.5 h-3.5" />
+                      History
                     </BaseButton>
                   </div>
                 </td>

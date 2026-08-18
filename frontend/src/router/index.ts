@@ -19,16 +19,15 @@ const router = createRouter({
       name: 'url-detail',
       component: () => import('../pages/UrlDetailPage.vue'),
     },
-    // Placeholders for Step 7
     {
       path: '/urls/:urlId/history',
       name: 'url-history',
-      component: DashboardPage, // stub
+      component: () => import('../pages/AuditHistoryPage.vue'),
     },
     {
       path: '/audits/:auditId',
       name: 'audit-detail',
-      component: DashboardPage, // stub
+      component: () => import('../pages/AuditDetailPage.vue'),
     },
   ],
 });
