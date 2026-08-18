@@ -65,7 +65,13 @@ const aggregateScore = computed(() => {
       <div class="h-32 bg-surface-primary rounded-xl"></div>
       <div class="h-64 bg-surface-primary rounded-xl"></div>
     </div>
-    
+
+    <div v-else-if="urlStore.error" class="border border-status-error/30 rounded-xl bg-status-error/5 p-6">
+      <div class="text-status-error font-medium mb-1">Failed to load monitors</div>
+      <div class="text-sm text-text-secondary mb-4">{{ urlStore.error }}</div>
+      <BaseButton variant="secondary" @click="urlStore.fetchUrls()">Retry</BaseButton>
+    </div>
+
     <div v-else-if="!urlStore.urls.length" class="flex flex-col items-center justify-center py-20 border border-border-structural border-dashed rounded-xl bg-surface-primary">
       <div class="text-lg font-medium text-text-primary mb-2 tracking-tight">NO MONITORS YET</div>
       <p class="text-text-secondary text-sm mb-6 max-w-sm text-center">Add your first website to establish a performance baseline.</p>
