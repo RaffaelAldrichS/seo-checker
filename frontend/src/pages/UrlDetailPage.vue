@@ -8,7 +8,8 @@ import AuditProgress from '../components/audit/AuditProgress.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import BaseBadge from '../components/ui/BaseBadge.vue';
 import { PhArrowLeft, PhClock, PhTrash } from '@phosphor-icons/vue';
-import { formatDistanceToNow, format } from 'date-fns';
+import { formatDistanceToNow } from 'date-fns';
+import { formatAuditDate } from '../utils/format';
 
 const route = useRoute();
 const router = useRouter();
@@ -125,7 +126,7 @@ const formatMs = (ms: number | null): string => {
         <div class="flex items-center justify-between mb-6">
           <h2 class="text-xs font-mono font-medium text-text-secondary uppercase tracking-wider">Latest Audit Scores</h2>
           <span class="text-xs font-mono text-text-muted">
-            {{ format(new Date(latestAudit.completed_at || latestAudit.created_at), 'dd MMM yyyy · HH:mm') }}
+            {{ formatAuditDate(latestAudit.created_at) }}
           </span>
         </div>
         

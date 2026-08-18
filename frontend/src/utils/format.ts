@@ -1,3 +1,5 @@
+import { format } from 'date-fns';
+
 const MISSING = '—';
 
 export function formatDuration(ms: number | null): string {
@@ -14,4 +16,9 @@ export function formatCls(cls: number | null): string {
 export function formatScore(score: number | null): string {
   if (score === null || score === undefined) return MISSING;
   return String(Math.round(score));
+}
+
+export function formatAuditDate(createdAt: string | null | undefined): string {
+  if (!createdAt) return MISSING;
+  return format(new Date(createdAt), 'dd MMM yyyy · HH:mm');
 }
