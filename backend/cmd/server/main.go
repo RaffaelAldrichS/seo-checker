@@ -53,8 +53,10 @@ func main() {
 		}
 	}()
 
-	if err := database.AutoMigrate(db); err != nil {
-		log.Fatalf("Failed to auto-migrate database: %v", err)
+	if os.Getenv("APP_ENV") != "production" {
+		if err := database.AutoMigrate(db); err != nil {
+			log.Fatalf("Failed to auto-migrate database: %v", err)
+		}
 	}
 
 	// Setup Services

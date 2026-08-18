@@ -2,6 +2,7 @@ package scheduler
 
 import (
 	"log"
+	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -16,6 +17,7 @@ type Scheduler struct {
 	interval time.Duration
 	ticker   *time.Ticker
 	done     chan struct{}
+	stopOnce sync.Once
 }
 
 func New(db *gorm.DB, jobChan chan<- handlers.AuditJob, interval time.Duration) *Scheduler {
@@ -43,7 +45,9 @@ func (s *Scheduler) Start() {
 }
 
 func (s *Scheduler) Stop() {
-	close(s.done)
+	s.stopOnce.Do(func() {
+		close(s.done)
+	})
 }
 
 func (s *Scheduler) Tick() {
@@ -52,7 +56,7 @@ func (s *Scheduler) Tick() {
 	}
 
 	var urls []models.URL
-	if err := s.db.Where("is_active = ?", true).Find(&urls).Error; err != nil {
+	if err := s.db.Where("is_active = ? AND check_interval_minutes > 0", true).Find(&urls).Error; err != nil {
 		log.Printf("scheduler: failed to fetch URLs: %v", err)
 		return
 	}
