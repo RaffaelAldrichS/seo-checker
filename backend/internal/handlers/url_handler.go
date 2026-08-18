@@ -71,6 +71,42 @@ func (h *URLHandler) List(c *gin.Context) {
 		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
 		return
 	}
+
+	if len(urls) == 0 {
+		c.JSON(http.StatusOK, []models.URL{})
+		return
+	}
+
+	urlIDs := make([]uuid.UUID, len(urls))
+	for i, u := range urls {
+		urlIDs[i] = u.ID
+	}
+
+	var lastRuns []models.AuditRun
+	// Use DISTINCT ON for Postgres to fetch the latest 'done' run for each URL
+	// This is a single efficient query to solve the N+1 problem.
+	if err := h.db.Raw(`
+		SELECT DISTINCT ON (url_id) *
+		FROM audit_runs
+		WHERE url_id IN ? AND status = 'done'
+		ORDER BY url_id, triggered_at DESC
+	`, urlIDs).Scan(&lastRuns).Error; err != nil {
+		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		return
+	}
+
+	lastRunMap := make(map[uuid.UUID]models.AuditRun, len(lastRuns))
+	for _, run := range lastRuns {
+		lastRunMap[run.URLID] = run
+	}
+
+	// Attach the latest run to each URL
+	for i := range urls {
+		if run, ok := lastRunMap[urls[i].ID]; ok {
+			urls[i].AuditRuns = []models.AuditRun{run}
+		}
+	}
+
 	c.JSON(http.StatusOK, urls)
 }
 
@@ -109,36 +145,41 @@ func (h *URLHandler) Update(c *gin.Context) {
 		return
 	}
 
-	var urlObj models.URL
-	if err := h.db.First(&urlObj, "id = ?", id).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
-			SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
-		} else {
-			SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		var urlObj models.URL
+		if err := h.db.First(&urlObj, "id = ?", id).Error; err != nil {
+			if err == gorm.ErrRecordNotFound {
+				SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
+			} else {
+				SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+			}
+			return
 		}
-		return
+	
+		interval := req.CheckIntervalMinutes
+		if interval <= 0 {
+			interval = 1440 // Default to 1 day if invalid
+		}
+	
+		urlObj.Label = req.Label
+		urlObj.CheckIntervalMinutes = interval
+		urlObj.IsActive = *req.IsActive
+		urlObj.UpdatedAt = time.Now()
+	
+		if err := h.db.Save(&urlObj).Error; err != nil {
+			SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+			return
+		}
+	
+		c.JSON(http.StatusOK, urlObj)
 	}
-
-	urlObj.Label = req.Label
-	urlObj.CheckIntervalMinutes = req.CheckIntervalMinutes
-	urlObj.IsActive = *req.IsActive
-	urlObj.UpdatedAt = time.Now()
-
-	if err := h.db.Save(&urlObj).Error; err != nil {
-		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
-		return
-	}
-
-	c.JSON(http.StatusOK, urlObj)
-}
-
-func (h *URLHandler) Delete(c *gin.Context) {
-	idStr := c.Param("id")
-	id, err := uuid.Parse(idStr)
-	if err != nil {
-		SendError(c, http.StatusBadRequest, "Invalid UUID format", "INVALID_ID")
-		return
-	}
+	
+	func (h *URLHandler) Delete(c *gin.Context) {
+		idStr := c.Param("id")
+		id, err := uuid.Parse(idStr)
+		if err != nil {
+			SendError(c, http.StatusBadRequest, "Invalid UUID format", "INVALID_ID")
+			return
+		}
 
 	var urlObj models.URL
 	if err := h.db.First(&urlObj, "id = ?", id).Error; err != nil {
