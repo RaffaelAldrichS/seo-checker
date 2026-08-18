@@ -1,0 +1,37 @@
+# Env files
+.env
+.env.*
+!.env.example
+
+# Scratch and Codegraph
+.scratch/
+.codegraph/
+
+# OS / System files
+.DS_Store
+Thumbs.db
+
+# IDEs
+.vscode/
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln
+*.sw?
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/coverage/
+frontend/.eslintcache
+frontend/*.tsbuildinfo
+
+# Backend (Go)
+backend/server
+backend/server.exe
+backend/bin/
+backend/*.exe
+*.test
+*.prof
