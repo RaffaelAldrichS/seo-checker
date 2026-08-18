@@ -14,6 +14,7 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/handlers"
+	"github.com/yourhandle/seo-checker/internal/scheduler"
 	"github.com/yourhandle/seo-checker/internal/services"
 )
 
@@ -98,6 +99,12 @@ func main() {
 		Handler: router,
 	}
 
+	// Setup Job Scheduler
+	// The scheduler finds due URLs and enqueues them into jobChan
+	appScheduler := scheduler.New(db, jobChan, 1*time.Minute)
+	appScheduler.Start()
+	log.Println("Scheduler started")
+
 	// Graceful shutdown
 	go func() {
 		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
@@ -111,7 +118,10 @@ func main() {
 	<-quit
 	log.Println("Shutdown Server ...")
 
-	cancel() // stop worker
+	cancel() // Stop worker goroutines
+	appScheduler.Stop()
+	log.Println("Scheduler stopped")
+
 	ctxTimeout, cancelTimeout := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelTimeout()
 	

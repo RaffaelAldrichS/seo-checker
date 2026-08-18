@@ -528,7 +528,7 @@ Jika ada perubahan requirement selama development:
 - **Audit Step 1&2:** Added `LastAuditAt` to `models.URL`. Fixed PSI mapping (TTI -> INP). Added TODOs: CORS middleware, graceful shutdown logic, rate limiter, env validation. (2026-08-18)
 - **Step 3 (PageSpeed Insights Service) Implementation:** Completed all tasks for PSI service including DTO mapping, error mapping, connection pooling, and tests. (2026-08-18)
 - **Fixes:** Hardcoded DB credentials removed, PSI API injection patched, Tailwind v4 migration, fixed ESM/require issues, improved backend error handling & connection pooling. (2026-08-18)
-- **Step 4 (API Handlers) Fixes:** Implemented concurrent worker pool in `StartAuditWorker` to prevent queue blockage, removed `x/sync` dependency for cleaner implementation. Configured GORM logger level via `GIN_MODE`. Fixed .env.example secret placeholders. (2026-08-18)
+- **Step 5 (Cron Scheduler) Implementation:** Implemented in-process scheduler using `robfig/cron/v3` logic with `time.Ticker`, query-based due-check, and async job enqueuing. Added `scheduler_test.go` with lifecycle and integration tests (Postgres-dependent). Wired to `main.go` with graceful shutdown. (2026-08-18)
 
 ---
 
