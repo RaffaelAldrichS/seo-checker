@@ -1,0 +1,191 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, computed, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
+import { useUrlStore } from '../stores/urlStore';
+import { useAuditStore } from '../stores/auditStore';
+import ScoreDisplay from '../components/score/ScoreDisplay.vue';
+import AuditProgress from '../components/audit/AuditProgress.vue';
+import BaseButton from '../components/ui/BaseButton.vue';
+import BaseBadge from '../components/ui/BaseBadge.vue';
+import { PhArrowLeft, PhClock, PhTrash } from '@phosphor-icons/vue';
+import { formatDistanceToNow, format } from 'date-fns';
+
+const route = useRoute();
+const router = useRouter();
+const urlStore = useUrlStore();
+const auditStore = useAuditStore();
+
+const urlId = computed(() => route.params.id as string);
+
+onMounted(async () => {
+  await urlStore.fetchUrl(urlId.value);
+  await auditStore.fetchAudits(urlId.value);
+});
+
+onUnmounted(() => {
+  auditStore.stopAllPolling();
+});
+
+const currentUrl = computed(() => urlStore.currentUrl);
+const latestAudit = computed(() => auditStore.audits[0] || null);
+
+const isRunning = computed(() => {
+  return latestAudit.value?.status === 'pending' || latestAudit.value?.status === 'running';
+});
+
+// Watch for pending/running status to start polling
+watch(latestAudit, (newAudit) => {
+  if (newAudit && (newAudit.status === 'pending' || newAudit.status === 'running')) {
+    auditStore.startPolling(newAudit.id, () => {
+      urlStore.fetchUrl(urlId.value); // refresh url after done
+    });
+  }
+}, { immediate: true });
+
+const handleCheckNow = async () => {
+  try {
+    const audit = await auditStore.triggerAudit(urlId.value);
+    auditStore.startPolling(audit.id, () => {
+      urlStore.fetchUrl(urlId.value);
+    });
+  } catch (e) {
+    console.error(e);
+  }
+};
+
+const handleDelete = async () => {
+  if (confirm('Are you sure you want to delete this monitor?')) {
+    try {
+      await urlStore.deleteUrl(urlId.value);
+      router.push('/');
+    } catch (e) {
+      console.error(e);
+    }
+  }
+};
+
+const formatMs = (ms: number | null): string => {
+  if (ms === null) return '—';
+  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
+  return `${Math.round(ms)}ms`;
+};
+</script>
+
+<template>
+  <div v-if="urlStore.loading && !currentUrl" class="flex flex-col gap-6 animate-pulse">
+    <div class="h-8 w-64 bg-surface-primary rounded"></div>
+    <div class="h-48 bg-surface-primary rounded-xl"></div>
+    <div class="h-64 bg-surface-primary rounded-xl"></div>
+  </div>
+  <div v-else-if="currentUrl" class="flex flex-col gap-10">
+    <!-- Header -->
+    <header>
+      <button @click="router.push('/')" class="flex items-center gap-2 text-text-muted hover:text-text-primary text-sm font-medium mb-8 transition-colors">
+        <PhArrowLeft class="w-4 h-4" />
+        Back to Overview
+      </button>
+
+      <div class="flex flex-col sm:flex-row justify-between items-start sm:items-end gap-6 border-b border-border-structural pb-8">
+        <div>
+          <h1 class="text-3xl font-medium text-text-primary tracking-tight mb-2">{{ currentUrl.label }}</h1>
+          <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
+            <a :href="currentUrl.url" target="_blank" class="text-text-secondary hover:text-text-primary underline decoration-border-structural underline-offset-4">{{ currentUrl.url }}</a>
+            <span class="text-border-structural">•</span>
+            <span class="text-text-muted flex items-center gap-1.5 font-mono text-[11px] uppercase">
+              <PhClock class="w-3.5 h-3.5" />
+              Interval: {{ currentUrl.check_interval_minutes }}m
+            </span>
+          </div>
+        </div>
+
+        <div class="flex items-center gap-3">
+          <BaseButton variant="secondary" @click="handleCheckNow" :disabled="isRunning">
+            Check Now
+          </BaseButton>
+          <BaseButton variant="secondary" @click="router.push(`/urls/${urlId}/history`)">
+            History
+          </BaseButton>
+          <BaseButton variant="danger" @click="handleDelete" class="!px-3">
+            <PhTrash class="w-4 h-4" />
+          </BaseButton>
+        </div>
+      </div>
+    </header>
+
+    <!-- Latest Audit State -->
+    <div v-if="isRunning || latestAudit?.status === 'failed'">
+      <div class="border border-border-structural rounded-xl bg-surface-primary py-12 px-6">
+        <AuditProgress :status="latestAudit?.status || null" @retry="handleCheckNow" />
+      </div>
+    </div>
+
+    <!-- Scores -->
+    <template v-else-if="latestAudit?.status === 'done'">
+      <section>
+        <div class="flex items-center justify-between mb-6">
+          <h2 class="text-xs font-mono font-medium text-text-secondary uppercase tracking-wider">Latest Audit Scores</h2>
+          <span class="text-xs font-mono text-text-muted">
+            {{ format(new Date(latestAudit.completed_at || latestAudit.created_at), 'dd MMM yyyy · HH:mm') }}
+          </span>
+        </div>
+        
+        <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
+          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+            <ScoreDisplay :score="latestAudit.performance_score" label="Performance" />
+          </div>
+          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+            <ScoreDisplay :score="latestAudit.accessibility_score" label="Accessibility" />
+          </div>
+          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+            <ScoreDisplay :score="latestAudit.best_practices_score" label="Best Practices" />
+          </div>
+          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+            <ScoreDisplay :score="latestAudit.seo_score" label="SEO" />
+          </div>
+        </div>
+      </section>
+
+      <!-- Core Web Vitals -->
+      <section>
+        <h2 class="text-xs font-mono font-medium text-text-secondary uppercase tracking-wider mb-6">Core Web Vitals</h2>
+        
+        <div class="grid grid-cols-2 lg:grid-cols-3 gap-x-12 gap-y-8 p-8 border border-border-structural rounded-xl bg-surface-primary">
+          <!-- LCP -->
+          <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
+            <span class="text-xs font-mono text-text-muted">LCP</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatMs(latestAudit.lcp) }}</span>
+          </div>
+          <!-- CLS -->
+          <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
+            <span class="text-xs font-mono text-text-muted">CLS</span>
+            <span class="text-xl font-mono text-text-primary">{{ latestAudit.cls !== null ? latestAudit.cls.toFixed(3) : '—' }}</span>
+          </div>
+          <!-- TBT -->
+          <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
+            <span class="text-xs font-mono text-text-muted">TBT</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatMs(latestAudit.tbt) }}</span>
+          </div>
+          <!-- INP -->
+          <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
+            <span class="text-xs font-mono text-text-muted">INP</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatMs(latestAudit.inp) }}</span>
+          </div>
+          <!-- TTFB -->
+          <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
+            <span class="text-xs font-mono text-text-muted">TTFB</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatMs(latestAudit.ttfb) }}</span>
+          </div>
+          <!-- FCP -->
+          <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
+            <span class="text-xs font-mono text-text-muted">FCP</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatMs(latestAudit.fcp) }}</span>
+          </div>
+        </div>
+      </section>
+    </template>
+    <div v-else class="text-center py-20 border border-border-structural border-dashed rounded-xl bg-surface-primary">
+       <div class="text-text-primary font-medium mb-2">No audits yet</div>
+       <div class="text-sm text-text-secondary">Click Check Now to start your first audit.</div>
+    </div>
+  </div>
+</template>

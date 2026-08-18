@@ -1,1 +1,44 @@
 @import "tailwindcss";
+@plugin "@tailwindcss/forms";
+
+@import url('https://cdn.jsdelivr.net/npm/geist@1.0.3/dist/fonts/geist-sans/style.css');
+@import url('https://cdn.jsdelivr.net/npm/geist@1.0.3/dist/fonts/geist-mono/style.css');
+
+@theme {
+  --font-sans: 'Geist Sans', ui-sans-serif, system-ui, sans-serif;
+  --font-mono: 'Geist Mono', ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #0B0F0D;
+  --color-surface-primary: #111614;
+  --color-surface-secondary: #151A17;
+  --color-surface-elevated: #1A201D;
+
+  --color-text-primary: #F2F5F3;
+  --color-text-secondary: #A4ADA7;
+  --color-text-muted: #737C76;
+
+  --color-border-structural: #28302B;
+  --color-border-subtle: #1E2521;
+
+  --color-brand: #B8E986;
+  --color-brand-dark: #8DB95B;
+
+  --color-status-good: #B8E986;
+  --color-status-warning: #E8C766;
+  --color-status-error: #F07C67;
+  --color-status-neutral: #8B9490;
+}
+
+@layer base {
+  body {
+    @apply bg-canvas text-text-primary font-sans antialiased;
+    background-color: var(--color-canvas);
+    color: var(--color-text-primary);
+  }
+}
+
+@layer utilities {
+  .text-balance {
+    text-wrap: balance;
+  }
+}

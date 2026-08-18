@@ -1,0 +1,150 @@
+<script setup lang="ts">
+import { onMounted, onUnmounted, computed } from 'vue';
+import { useRouter } from 'vue-router';
+import { useUrlStore } from '../stores/urlStore';
+import { useAuditStore } from '../stores/auditStore';
+import BaseButton from '../components/ui/BaseButton.vue';
+import BaseBadge from '../components/ui/BaseBadge.vue';
+import { PhClock, PhPlus } from '@phosphor-icons/vue';
+import { formatDistanceToNow } from 'date-fns';
+
+const router = useRouter();
+const urlStore = useUrlStore();
+const auditStore = useAuditStore();
+
+onMounted(() => {
+  urlStore.fetchUrls();
+});
+
+onUnmounted(() => {
+  auditStore.stopAllPolling();
+});
+
+const handleCheckNow = async (urlId: string) => {
+  try {
+    const audit = await auditStore.triggerAudit(urlId);
+    auditStore.startPolling(audit.id, () => {
+      urlStore.fetchUrls(); // Refresh list to get updated last_audit_at
+    });
+  } catch (e) {
+    console.error(e);
+  }
+};
+
+const getHealthStatus = (score: number | null) => {
+  if (score === null) return 'PENDING';
+  if (score >= 90) return 'GOOD';
+  if (score >= 70) return 'WATCH';
+  if (score >= 50) return 'NEEDS IMPROVEMENT';
+  return 'POOR';
+};
+
+const aggregateScore = computed(() => {
+  if (!urlStore.urls.length) return null;
+  const urlsWithScore = urlStore.urls.filter(u => u.audit_runs?.[0]?.performance_score);
+  if (!urlsWithScore.length) return null;
+  const sum = urlsWithScore.reduce((acc, u) => acc + (u.audit_runs?.[0]?.performance_score ?? 0), 0);
+  return Math.round(sum / urlsWithScore.length);
+});
+</script>
+
+<template>
+  <div class="flex flex-col gap-10">
+    <header class="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
+      <div>
+        <h1 class="text-3xl sm:text-4xl font-sans font-medium text-text-primary tracking-tight">Overview</h1>
+        <p class="text-text-secondary mt-1 text-sm">Monitor your websites and track performance over time.</p>
+      </div>
+      <BaseButton variant="primary" @click="router.push('/urls/new')">
+        <Plus weight="bold" class="w-4 h-4" />
+        Add Monitor
+      </BaseButton>
+    </header>
+
+    <div v-if="urlStore.loading && !urlStore.urls.length" class="flex flex-col gap-4 animate-pulse">
+      <div class="h-32 bg-surface-primary rounded-xl"></div>
+      <div class="h-64 bg-surface-primary rounded-xl"></div>
+    </div>
+    
+    <div v-else-if="!urlStore.urls.length" class="flex flex-col items-center justify-center py-20 border border-border-structural border-dashed rounded-xl bg-surface-primary">
+      <div class="text-lg font-medium text-text-primary mb-2 tracking-tight">NO MONITORS YET</div>
+      <p class="text-text-secondary text-sm mb-6 max-w-sm text-center">Add your first website to establish a performance baseline.</p>
+      <BaseButton variant="primary" @click="router.push('/urls/new')">
+        <Plus weight="bold" class="w-4 h-4" />
+        Add Monitor
+      </BaseButton>
+    </div>
+
+    <template v-else>
+      <section v-if="aggregateScore !== null" class="border border-border-structural rounded-xl bg-surface-primary p-6 md:p-8 relative overflow-hidden">
+        <div class="absolute right-0 top-0 w-64 h-full bg-gradient-to-l from-brand/5 to-transparent pointer-events-none"></div>
+        <h2 class="text-xs font-mono font-medium text-text-secondary mb-4 uppercase tracking-wider">Site Health</h2>
+        <div class="flex items-end gap-6">
+          <div class="text-6xl font-mono text-text-primary leading-none">{{ aggregateScore }}</div>
+          <div class="flex flex-col pb-1 gap-1">
+            <BaseBadge :status="getHealthStatus(aggregateScore)" />
+          </div>
+        </div>
+      </section>
+
+      <section>
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-sm font-mono font-medium text-text-primary uppercase tracking-wider">Monitored Sites</h2>
+        </div>
+        
+        <div class="overflow-x-auto border border-border-structural rounded-xl bg-canvas">
+          <table class="w-full text-left text-sm whitespace-nowrap">
+            <thead>
+              <tr class="border-b border-border-structural bg-surface-primary text-xs font-mono text-text-muted uppercase">
+                <th class="px-4 py-3 font-medium">Site</th>
+                <th class="px-4 py-3 font-medium">Health</th>
+                <th class="px-4 py-3 font-medium">Performance</th>
+                <th class="px-4 py-3 font-medium">Last Checked</th>
+                <th class="px-4 py-3 font-medium">Status</th>
+                <th class="px-4 py-3 font-medium text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody class="divide-y divide-border-subtle">
+              <tr 
+                v-for="url in urlStore.urls" 
+                :key="url.id"
+                class="hover:bg-surface-primary/50 transition-colors group cursor-pointer"
+                @click="router.push(`/urls/${url.id}`)"
+              >
+                <td class="px-4 py-4">
+                  <div class="font-medium text-text-primary">{{ url.label }}</div>
+                  <div class="text-xs text-text-muted mt-0.5">{{ url.url }}</div>
+                </td>
+                <td class="px-4 py-4">
+                  <BaseBadge :status="getHealthStatus(url.audit_runs?.[0]?.performance_score ?? null)" />
+                </td>
+                <td class="px-4 py-4">
+                  <span class="font-mono text-text-primary">{{ url.audit_runs?.[0]?.performance_score ?? '—' }}</span>
+                </td>
+                <td class="px-4 py-4">
+                  <div class="flex items-center gap-1.5 text-text-secondary text-xs">
+                    <PhClock class="w-3.5 h-3.5" />
+                    {{ url.last_audit_at ? formatDistanceToNow(new Date(url.last_audit_at), { addSuffix: true }) : 'Never' }}
+                  </div>
+                </td>
+                <td class="px-4 py-4">
+                  <span class="inline-flex items-center gap-1.5 text-xs text-text-secondary">
+                    <span class="w-1.5 h-1.5 rounded-full" :class="url.is_active ? 'bg-brand' : 'bg-text-muted'"></span>
+                    {{ url.is_active ? 'Active' : 'Inactive' }}
+                  </span>
+                </td>
+                <td class="px-4 py-4 text-right">
+                  <div class="flex items-center justify-end gap-2" @click.stop>
+                    <BaseButton variant="secondary" class="!px-3 !py-1.5 !text-xs" @click="handleCheckNow(url.id)">
+                      Check Now
+                    </BaseButton>
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </template>
+  </div>
+</template>
