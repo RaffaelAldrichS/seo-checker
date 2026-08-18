@@ -71,7 +71,7 @@ const submit = async () => {
           v-model="form.url"
           type="url" 
           placeholder="https://example.com"
-          class="w-full bg-surface-primary border border-border-structural rounded-lg px-4 py-3 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors"
+          class="w-full bg-surface-primary border border-border-structural rounded-lg px-4 py-3 text-base text-text-primary placeholder-text-muted focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors"
           required
         />
       </div>
@@ -83,7 +83,7 @@ const submit = async () => {
           v-model="form.label"
           type="text" 
           placeholder="Client Website"
-          class="w-full bg-surface-primary border border-border-structural rounded-lg px-4 py-3 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors"
+          class="w-full bg-surface-primary border border-border-structural rounded-lg px-4 py-3 text-base text-text-primary placeholder-text-muted focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors"
           required
         />
       </div>
@@ -93,7 +93,7 @@ const submit = async () => {
         <select 
           id="interval"
           v-model.number="form.check_interval_minutes"
-          class="w-full bg-surface-primary border border-border-structural rounded-lg px-4 py-3 text-sm text-text-primary focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors appearance-none"
+          class="w-full bg-surface-primary border border-border-structural rounded-lg px-4 py-3 text-base text-text-primary focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors appearance-none"
         >
           <option :value="60">Every hour</option>
           <option :value="1440">Every day</option>
