@@ -1,4 +1,4 @@
-.PHONY: dev-backend dev-frontend db-up db-down test-backend
+.PHONY: dev-backend dev-frontend db-up db-down test-backend smoke
 
 dev-backend:
 	cd backend && go run cmd/server/main.go
@@ -15,3 +15,5 @@ db-down:
 test-backend:
 	cd backend && go test ./... -v
 
+smoke:
+	bash scripts/smoke-test.sh

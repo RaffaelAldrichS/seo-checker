@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+*.md
+coverage
+server.exe
+server
+Dockerfile*
+.dockerignore
