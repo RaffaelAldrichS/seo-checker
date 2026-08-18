@@ -1,4 +1,4 @@
-package server
+package main
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strconv"
 	"syscall"
 	"time"
 
@@ -19,7 +20,16 @@ import (
 )
 
 func main() {
-	if err := godotenv.Load(); err != nil {
+	// Try to load .env from different possible paths
+	envPaths := []string{".env", "../.env", "../../.env"}
+	envLoaded := false
+	for _, path := range envPaths {
+		if err := godotenv.Load(path); err == nil {
+			envLoaded = true
+			break
+		}
+	}
+	if !envLoaded {
 		log.Println("No .env file found, relying on environment variables")
 	}
 
@@ -30,7 +40,7 @@ func main() {
 
 	psiApiKey := os.Getenv("PSI_API_KEY")
 	if psiApiKey == "" {
-		log.Fatal("PSI_API_KEY must be set")
+		log.Println("WARNING: PSI_API_KEY is not set. Google API requests will be rate-limited.")
 	}
 
 	appPort := os.Getenv("APP_PORT")
@@ -41,6 +51,13 @@ func main() {
 	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")
 	if allowedOrigins == "" {
 		allowedOrigins = "*"
+	}
+
+	apiToken := os.Getenv("API_TOKEN")
+
+	workerConcurrency := int64(4)
+	if val, err := strconv.ParseInt(os.Getenv("WORKER_CONCURRENCY"), 10, 64); err == nil && val > 0 {
+		workerConcurrency = val
 	}
 
 	db, cleanup, err := database.Connect(dbUrl)
@@ -62,13 +79,20 @@ func main() {
 	// Setup Services
 	psiService := services.NewPSIService(psiApiKey)
 
+	// Recover audit runs left half-finished by a previous process (crash or
+	// deploy). Without this the scheduler skips URLs that have a stale
+	// pending/running run forever.
+	if _, err := database.RecoverStaleRuns(db, 30*time.Minute); err != nil {
+		log.Fatalf("Failed to recover stale audit runs: %v", err)
+	}
+
 	// Setup channels for Job Queue
 	jobChan := make(chan handlers.AuditJob, 50)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
 	// Start Job Worker
-	go handlers.StartAuditWorker(ctx, db, psiService, jobChan)
+	go handlers.StartAuditWorker(ctx, db, psiService, jobChan, workerConcurrency)
 
 	// Setup Handlers
 	urlHandler := handlers.NewURLHandler(db)
@@ -80,10 +104,16 @@ func main() {
 
 	// Routes
 	router.GET("/health", func(c *gin.Context) {
+		if err := db.Exec("SELECT 1").Error; err != nil {
+			log.Printf("health: database unreachable: %v", err)
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unhealthy"})
+			return
+		}
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
 	})
 
 	api := router.Group("/api/v1")
+	api.Use(handlers.AuthRequired(apiToken))
 	{
 		api.POST("/urls", urlHandler.Create)
 		api.GET("/urls", urlHandler.List)
@@ -91,8 +121,11 @@ func main() {
 		api.PUT("/urls/:id", urlHandler.Update)
 		api.DELETE("/urls/:id", urlHandler.Delete)
 
-		api.POST("/urls/:url_id/audits", auditHandler.TriggerAudit)
-		api.GET("/urls/:url_id/audits", auditHandler.GetAuditHistory)
+		// Aggressive per-IP limit on the expensive path that burns the
+		// (shared) PSI quota; the 503 queue-full path already guards the
+		// in-process queue but not the upstream Google quota.
+		api.POST("/urls/:id/audits", handlers.RateLimit(6, 60), auditHandler.TriggerAudit)
+		api.GET("/urls/:id/audits", auditHandler.GetAuditHistory)
 		api.GET("/audits/:id", auditHandler.GetAuditDetail)
 	}
 
@@ -126,10 +159,10 @@ func main() {
 
 	ctxTimeout, cancelTimeout := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelTimeout()
-	
+
 	if err := srv.Shutdown(ctxTimeout); err != nil {
 		log.Fatal("Server Shutdown:", err)
 	}
-	
+
 	log.Println("Server exiting")
 }

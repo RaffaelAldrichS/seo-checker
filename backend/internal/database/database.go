@@ -54,3 +54,25 @@ func AutoMigrate(db *gorm.DB) error {
 	log.Println("database: migrations applied")
 	return nil
 }
+
+// RecoverStaleRuns marks audit runs stuck in pending/running for longer than
+// maxAge as failed. Runs left half-finished by a crashed worker would otherwise
+// block the scheduler from ever re-auditing that URL. Returns the number of
+// runs recovered.
+func RecoverStaleRuns(db *gorm.DB, maxAge time.Duration) (int64, error) {
+	cutoff := time.Now().Add(-maxAge)
+	msg := "recovered: process restarted before audit completed"
+	res := db.Model(&models.AuditRun{}).
+		Where("status IN ? AND triggered_at < ?", []string{"pending", "running"}, cutoff).
+		Updates(models.AuditRun{
+			Status:       "failed",
+			ErrorMessage: &msg,
+		})
+	if res.Error != nil {
+		return 0, fmt.Errorf("recover stale runs: %w", res.Error)
+	}
+	if res.RowsAffected > 0 {
+		log.Printf("database: recovered %d stale audit run(s)", res.RowsAffected)
+	}
+	return res.RowsAffected, nil
+}
