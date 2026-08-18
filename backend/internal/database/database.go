@@ -5,6 +5,8 @@ import (
 	"log"
 	"time"
 
+	"os"
+
 	"github.com/yourhandle/seo-checker/internal/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
@@ -13,8 +15,13 @@ import (
 
 // Connect opens a connection to Postgres and returns db + a cleanup function.
 func Connect(dsn string) (*gorm.DB, func() error, error) {
+	logLevel := logger.Info
+	if os.Getenv("GIN_MODE") == "release" {
+		logLevel = logger.Silent
+	}
+
 	db, err := gorm.Open(postgres.Open(dsn), &gorm.Config{
-		Logger: logger.Default.LogMode(logger.Info),
+		Logger: logger.Default.LogMode(logLevel),
 	})
 	if err != nil {
 		return nil, nil, fmt.Errorf("open db: %w", err)
