@@ -4,7 +4,6 @@ import (
 	"context"
 	"log"
 	"net/http"
-	"os"
 	"strconv"
 	"sync"
 	"time"
@@ -15,15 +14,6 @@ import (
 	"github.com/yourhandle/seo-checker/internal/services"
 	"gorm.io/gorm"
 )
-
-var workerConcurrency int64 = 4
-
-func init() {
-	if val, err := strconv.ParseInt(os.Getenv("WORKER_CONCURRENCY"), 10, 64); err == nil && val > 0 {
-		workerConcurrency = val
-	}
-}
-
 
 type AuditJob struct {
 	AuditRunID uuid.UUID
@@ -46,7 +36,7 @@ func NewAuditHandler(db *gorm.DB, psiService services.PSIService, jobChan chan<-
 }
 
 func (h *AuditHandler) TriggerAudit(c *gin.Context) {
-	urlIDStr := c.Param("url_id")
+	urlIDStr := c.Param("id")
 	urlID, err := uuid.Parse(urlIDStr)
 	if err != nil {
 		SendError(c, http.StatusBadRequest, "Invalid URL UUID format", "INVALID_URL_ID")
@@ -60,6 +50,21 @@ func (h *AuditHandler) TriggerAudit(c *gin.Context) {
 		} else {
 			SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
 		}
+		return
+	}
+
+	// Reject duplicate in-flight audits: a URL with a pending/running run must
+	// not be re-triggered. Otherwise clients (or abuse) can stack up an
+	// unbounded queue of identical audits against the same target.
+	var inflight int64
+	if err := h.db.Model(&models.AuditRun{}).
+		Where("url_id = ? AND status IN ?", urlID, []string{"pending", "running"}).
+		Count(&inflight).Error; err != nil {
+		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		return
+	}
+	if inflight > 0 {
+		SendError(c, http.StatusConflict, "an audit for this URL is already pending or running", "AUDIT_IN_PROGRESS")
 		return
 	}
 
@@ -96,7 +101,7 @@ func (h *AuditHandler) TriggerAudit(c *gin.Context) {
 }
 
 func (h *AuditHandler) GetAuditHistory(c *gin.Context) {
-	urlIDStr := c.Param("url_id")
+	urlIDStr := c.Param("id")
 	urlID, err := uuid.Parse(urlIDStr)
 	if err != nil {
 		SendError(c, http.StatusBadRequest, "Invalid URL UUID format", "INVALID_URL_ID")
@@ -153,7 +158,7 @@ func (h *AuditHandler) GetAuditDetail(c *gin.Context) {
 }
 
 // StartAuditWorker processes the audit queue asynchronously with a fixed pool of worker goroutines.
-func StartAuditWorker(ctx context.Context, db *gorm.DB, psiService services.PSIService, jobChan <-chan AuditJob) {
+func StartAuditWorker(ctx context.Context, db *gorm.DB, psiService services.PSIService, jobChan <-chan AuditJob, workerConcurrency int64) {
 	var wg sync.WaitGroup
 
 	log.Printf("Starting audit worker with concurrency: %d", workerConcurrency)

@@ -68,8 +68,8 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, chan handlers.AuditJo
 		api.PUT("/urls/:id", urlHandler.Update)
 		api.DELETE("/urls/:id", urlHandler.Delete)
 
-		api.POST("/urls/:url_id/audits", auditHandler.TriggerAudit)
-		api.GET("/urls/:url_id/audits", auditHandler.GetAuditHistory)
+		api.POST("/urls/:id/audits", auditHandler.TriggerAudit)
+		api.GET("/urls/:id/audits", auditHandler.GetAuditHistory)
 		api.GET("/audits/:id", auditHandler.GetAuditDetail)
 	}
 
@@ -129,7 +129,11 @@ func TestURLHandlers(t *testing.T) {
 
 	// 3. Get URL detail
 	var createdID uuid.UUID
-	db.Model(&models.URL{}).Select("id").First(&createdID)
+	var urlRow struct{ ID uuid.UUID }
+	if err := db.Model(&models.URL{}).Select("id").First(&urlRow).Error; err != nil {
+		t.Fatal(err)
+	}
+	createdID = urlRow.ID
 
 	t.Run("Get URL Detail", func(t *testing.T) {
 		req, _ := http.NewRequest("GET", "/api/v1/urls/"+createdID.String(), nil)
@@ -262,6 +266,24 @@ func TestAuditHandlers(t *testing.T) {
 		json.Unmarshal(w.Body.Bytes(), &run)
 		if run.ID != auditID {
 			t.Errorf("mismatch audit id")
+		}
+	})
+
+	// 4. Duplicate trigger while an audit is pending/running is rejected
+	t.Run("Duplicate Trigger Rejected", func(t *testing.T) {
+		// Force the previous run into a running state so the dedup guard trips.
+		if err := db.Model(&models.AuditRun{}).
+			Where("id = ?", auditID).
+			Update("status", "running").Error; err != nil {
+			t.Fatal(err)
+		}
+
+		req, _ := http.NewRequest("POST", "/api/v1/urls/"+testURL.ID.String()+"/audits", nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+
+		if w.Code != http.StatusConflict {
+			t.Fatalf("expected 409 for in-flight duplicate, got %d", w.Code)
 		}
 	})
 }
