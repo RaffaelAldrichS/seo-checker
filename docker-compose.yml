@@ -52,6 +52,10 @@ services:
         BASIC_AUTH_USER: "${BASIC_AUTH_USER:-}"
         BASIC_AUTH_PASSWORD: "${BASIC_AUTH_PASSWORD:-}"
     container_name: seo_checker_frontend
+    environment:
+      # Substituted into nginx.conf.template by envsubst; injected onto /api/.
+      # Empty in development, where the backend auth middleware is a no-op.
+      API_TOKEN: "${API_TOKEN:-}"
     ports:
       - "80:80"
     depends_on:

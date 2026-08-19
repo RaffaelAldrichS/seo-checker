@@ -34,6 +34,10 @@ server {
     location /api/ {
         set $backend_upstream backend:8080;
         proxy_pass http://$backend_upstream;
+        # Inject the shared API bearer token so the browser never sees or sends
+        # it. ${API_TOKEN} is substituted by nginx envsubst at container start;
+        # when empty (development) the backend auth middleware is a no-op.
+        proxy_set_header Authorization "Bearer ${API_TOKEN}";
         proxy_set_header Host $host;
         proxy_set_header X-Real-IP $remote_addr;
         proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

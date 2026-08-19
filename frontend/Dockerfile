@@ -8,7 +8,11 @@ RUN npm run build
 
 # --- Serve ---
 FROM nginx:alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+# Rendered to /etc/nginx/conf.d/default.conf at container start by the official
+# image's 20-envsubst-on-templates.sh (substitutes ${API_TOKEN}, keeps $host &
+# friends untouched). Do NOT copy into conf.d directly — nginx stock images do
+# not substitute env vars in plain conf files.
+COPY nginx.conf.template /etc/nginx/templates/default.conf.template
 COPY --from=build /app/dist /usr/share/nginx/html
 
 # Optional basic-auth gate at the reverse proxy (public self-hosted deploy).
