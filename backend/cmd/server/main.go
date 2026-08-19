@@ -4,15 +4,16 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
+	"github.com/yourhandle/seo-checker/internal/config"
 	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/handlers"
 	"github.com/yourhandle/seo-checker/internal/scheduler"
@@ -33,34 +34,22 @@ func main() {
 		log.Println("No .env file found, relying on environment variables")
 	}
 
-	dbUrl := os.Getenv("DATABASE_URL")
-	if dbUrl == "" {
-		log.Fatal("DATABASE_URL must be set")
+	cfg, err := config.Load(config.OS())
+	if err != nil {
+		log.Fatalf("configuration error: %v", err)
 	}
 
-	psiApiKey := os.Getenv("PSI_API_KEY")
-	if psiApiKey == "" {
-		log.Println("WARNING: PSI_API_KEY is not set. Google API requests will be rate-limited.")
+	if cfg.GINMode != "" {
+		gin.SetMode(cfg.GINMode)
+	}
+	// Structured logging for all workers/scheduler/DB events.
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout, nil)))
+
+	if cfg.PSIAPIKey == "" {
+		slog.Warn("PSI_API_KEY is not set; Google API requests will be rate-limited")
 	}
 
-	appPort := os.Getenv("APP_PORT")
-	if appPort == "" {
-		appPort = "8080"
-	}
-
-	allowedOrigins := os.Getenv("ALLOWED_ORIGINS")
-	if allowedOrigins == "" {
-		allowedOrigins = "*"
-	}
-
-	apiToken := os.Getenv("API_TOKEN")
-
-	workerConcurrency := int64(4)
-	if val, err := strconv.ParseInt(os.Getenv("WORKER_CONCURRENCY"), 10, 64); err == nil && val > 0 {
-		workerConcurrency = val
-	}
-
-	db, cleanup, err := database.Connect(dbUrl)
+	db, cleanup, err := database.Connect(cfg.DatabaseURL)
 	if err != nil {
 		log.Fatalf("Failed to connect to database: %v", err)
 	}
@@ -70,14 +59,12 @@ func main() {
 		}
 	}()
 
-	if os.Getenv("APP_ENV") != "production" {
-		if err := database.AutoMigrate(db); err != nil {
-			log.Fatalf("Failed to auto-migrate database: %v", err)
-		}
+	if err := database.Migrate(db); err != nil {
+		log.Fatalf("Failed to apply migrations: %v", err)
 	}
 
 	// Setup Services
-	psiService := services.NewPSIService(psiApiKey)
+	psiService := services.NewPSIService(cfg.PSIAPIKey)
 
 	// Recover audit runs left half-finished by a previous process (crash or
 	// deploy). Without this the scheduler skips URLs that have a stale
@@ -92,7 +79,7 @@ func main() {
 	defer cancel()
 
 	// Start Job Worker
-	go handlers.StartAuditWorker(ctx, db, psiService, jobChan, workerConcurrency)
+	go handlers.StartAuditWorker(ctx, db, psiService, jobChan, cfg.WorkerConcurrency)
 
 	// Setup Handlers
 	urlHandler := handlers.NewURLHandler(db)
@@ -100,12 +87,18 @@ func main() {
 
 	// Setup Router
 	router := gin.Default()
-	router.Use(handlers.CORSMiddleware(allowedOrigins))
+	// Do NOT trust X-Forwarded-For from arbitrary clients: gin's default
+	// trusted-proxies set covers 0.0.0.0/0, which lets anyone spoof their IP
+	// and bypass the per-IP rate limiter. Only our reverse proxy (nginx) may
+	// set forwarded headers, so no proxy is trusted by default.
+	_ = router.SetTrustedProxies(nil)
+	router.Use(handlers.RequestIDMiddleware())
+	router.Use(handlers.CORSMiddleware(cfg.AllowedOrigins))
 
 	// Routes
 	router.GET("/health", func(c *gin.Context) {
 		if err := db.Exec("SELECT 1").Error; err != nil {
-			log.Printf("health: database unreachable: %v", err)
+			slog.Error("health check failed", "error", err)
 			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unhealthy"})
 			return
 		}
@@ -113,7 +106,7 @@ func main() {
 	})
 
 	api := router.Group("/api/v1")
-	api.Use(handlers.AuthRequired(apiToken))
+	api.Use(handlers.AuthRequired(cfg.APIToken))
 	{
 		api.POST("/urls", urlHandler.Create)
 		api.GET("/urls", urlHandler.List)
@@ -130,15 +123,16 @@ func main() {
 	}
 
 	srv := &http.Server{
-		Addr:    fmt.Sprintf(":%s", appPort),
+		Addr:    fmt.Sprintf(":%s", cfg.AppPort),
 		Handler: router,
 	}
 
 	// Setup Job Scheduler
 	// The scheduler finds due URLs and enqueues them into jobChan
 	appScheduler := scheduler.New(db, jobChan, 1*time.Minute)
+	appScheduler.SetRetentionDays(cfg.RetentionDays)
 	appScheduler.Start()
-	log.Println("Scheduler started")
+	slog.Info("scheduler started", "tick_interval", "1m", "retention_days", cfg.RetentionDays)
 
 	// Graceful shutdown
 	go func() {
@@ -146,16 +140,16 @@ func main() {
 			log.Fatalf("listen: %s\n", err)
 		}
 	}()
-	log.Printf("Server listening on port %s", appPort)
+	slog.Info("server listening", "port", cfg.AppPort)
 
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
-	log.Println("Shutdown Server ...")
+	slog.Info("shutting down server...")
 
 	cancel() // Stop worker goroutines
 	appScheduler.Stop()
-	log.Println("Scheduler stopped")
+	slog.Info("scheduler stopped")
 
 	ctxTimeout, cancelTimeout := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancelTimeout()
@@ -164,5 +158,5 @@ func main() {
 		log.Fatal("Server Shutdown:", err)
 	}
 
-	log.Println("Server exiting")
+	slog.Info("server exiting")
 }

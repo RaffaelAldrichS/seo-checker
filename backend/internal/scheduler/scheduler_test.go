@@ -11,6 +11,7 @@ import (
 	"github.com/yourhandle/seo-checker/internal/handlers"
 	"github.com/yourhandle/seo-checker/internal/models"
 	"github.com/yourhandle/seo-checker/internal/scheduler"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -23,6 +24,16 @@ func testDB(t *testing.T) (*gorm.DB, func() error) {
 	db, cleanup, err := database.Connect(dsn)
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping integration test", err)
+	}
+	// Fresh schema + clean slate per test so duplicate-key and row-count
+	// assertions stay deterministic.
+	if err := database.Migrate(db); err != nil {
+		cleanup()
+		t.Fatalf("Migrate in testDB: %v", err)
+	}
+	if err := db.Exec("TRUNCATE urls, audit_runs CASCADE").Error; err != nil {
+		cleanup()
+		t.Fatalf("TRUNCATE in testDB: %v", err)
 	}
 	t.Cleanup(func() {
 		db.Exec("TRUNCATE urls, audit_runs CASCADE")
@@ -179,5 +190,46 @@ func TestTickSkipsInactiveURLs(t *testing.T) {
 		t.Error("unexpected job enqueued for inactive URL")
 	default:
 		// OK
+	}
+}
+
+func TestTickPrunesOldRawJSON(t *testing.T) {
+	db, _ := testDB(t)
+	jobChan := make(chan handlers.AuditJob, 50)
+
+	s := scheduler.New(db, jobChan, 1*time.Minute)
+	s.SetRetentionDays(30)
+
+	u := models.URL{
+		ID:                   uuid.New(),
+		Label:                "Prune URL",
+		URL:                  "https://prune-me.com",
+		CheckIntervalMinutes: 60,
+		IsActive:             true,
+	}
+	if err := db.Create(&u).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	oldRun := models.AuditRun{
+		ID:          uuid.New(),
+		URLID:       u.ID,
+		TriggeredAt: time.Now().Add(-40 * 24 * time.Hour),
+		Status:      "done",
+		Source:      "api",
+		RawJSON:     datatypes.JSON(`{"lhr": true}`),
+	}
+	if err := db.Create(&oldRun).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	s.Tick()
+
+	var after models.AuditRun
+	if err := db.First(&after, "id = ?", oldRun.ID).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(after.RawJSON) != 0 {
+		t.Errorf("expected old run raw_json pruned to NULL, got %q", after.RawJSON)
 	}
 }

@@ -6,18 +6,21 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/handlers"
 	"github.com/yourhandle/seo-checker/internal/models"
 	"gorm.io/gorm"
 )
 
 type Scheduler struct {
-	db       *gorm.DB
-	jobChan  chan<- handlers.AuditJob
-	interval time.Duration
-	ticker   *time.Ticker
-	done     chan struct{}
-	stopOnce sync.Once
+	db            *gorm.DB
+	jobChan       chan<- handlers.AuditJob
+	interval      time.Duration
+	retentionDays int
+	lastPrune     time.Time
+	ticker        *time.Ticker
+	done          chan struct{}
+	stopOnce      sync.Once
 }
 
 func New(db *gorm.DB, jobChan chan<- handlers.AuditJob, interval time.Duration) *Scheduler {
@@ -27,6 +30,12 @@ func New(db *gorm.DB, jobChan chan<- handlers.AuditJob, interval time.Duration) 
 		interval: interval,
 		done:     make(chan struct{}),
 	}
+}
+
+// SetRetentionDays enables periodic pruning of raw_json on audit runs older
+// than the given number of days. Set before Start; runs at most once a day.
+func (s *Scheduler) SetRetentionDays(days int) {
+	s.retentionDays = days
 }
 
 func (s *Scheduler) Start() {
@@ -93,6 +102,31 @@ func (s *Scheduler) Tick() {
 			s.enqueueJob(u)
 		}
 	}
+
+	s.pruneIfDue(now)
+}
+
+const pruneCheckInterval = 24 * time.Hour
+
+// pruneIfDue drops raw_json on audit runs older than retentionDays. It runs at
+// most once per day to keep the database size bounded without hammering the DB.
+func (s *Scheduler) pruneIfDue(now time.Time) {
+	if s.retentionDays <= 0 {
+		return
+	}
+	if !s.lastPrune.IsZero() && now.Sub(s.lastPrune) < pruneCheckInterval {
+		return
+	}
+	s.lastPrune = now
+	cutoff := now.Add(-time.Duration(s.retentionDays) * 24 * time.Hour)
+	n, err := database.PruneOldRawJSON(s.db, cutoff)
+	if err != nil {
+		log.Printf("scheduler: prune old raw json: %v", err)
+		return
+	}
+	if n > 0 {
+		log.Printf("scheduler: pruned raw_json from %d audit run(s)", n)
+	}
 }
 
 func (s *Scheduler) enqueueJob(u models.URL) {
@@ -106,6 +140,12 @@ func (s *Scheduler) enqueueJob(u models.URL) {
 	}
 
 	if err := s.db.Create(&auditRun).Error; err != nil {
+		// A concurrent manual trigger may have already created an in-flight
+		// run; the DB constraint decided, so just skip silently.
+		if database.IsUniqueViolation(err) {
+			log.Printf("scheduler: skipped %s, in-flight audit already exists (%s)", u.URL, u.ID)
+			return
+		}
 		log.Printf("scheduler: failed to create audit run record: %v", err)
 		return
 	}
