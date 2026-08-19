@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed } from 'vue';
+import { onMounted, onUnmounted, computed, ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useUrlStore } from '../stores/urlStore';
 import { useAuditStore } from '../stores/auditStore';
@@ -12,6 +12,8 @@ const router = useRouter();
 const urlStore = useUrlStore();
 const auditStore = useAuditStore();
 
+const triggerError = ref('');
+
 onMounted(() => {
   urlStore.fetchUrls();
 });
@@ -23,11 +25,15 @@ onUnmounted(() => {
 const handleCheckNow = async (urlId: string) => {
   try {
     const audit = await auditStore.triggerAudit(urlId);
+    triggerError.value = '';
     auditStore.startPolling(audit.id, () => {
       urlStore.fetchUrls(); // Refresh list to get updated last_audit_at
     });
-  } catch (e) {
-    console.error(e);
+  } catch (err: any) {
+    // Backend already returns a clear reason (409 concurrent run, 429 rate
+    // limit, 503 queue full); network/timeout failures use a fallback. Never
+    // fail silently — the button must not look like it did nothing.
+    triggerError.value = err?.response?.data?.error || 'Failed to trigger audit';
   }
 };
 
@@ -82,6 +88,10 @@ const aggregateScore = computed(() => {
     </div>
 
     <template v-else>
+      <div v-if="triggerError" class="mb-6 border border-status-error/30 rounded-xl bg-status-error/5 px-4 py-3 text-sm text-status-error">
+        {{ triggerError }}
+      </div>
+
       <section v-if="aggregateScore !== null" class="border border-border-structural rounded-xl bg-surface-primary p-6 md:p-8 relative overflow-hidden">
         <div class="absolute right-0 top-0 w-64 h-full bg-gradient-to-l from-brand/5 to-transparent pointer-events-none"></div>
         <h2 class="text-xs font-mono font-medium text-text-secondary mb-4 uppercase tracking-wider">Site Health</h2>

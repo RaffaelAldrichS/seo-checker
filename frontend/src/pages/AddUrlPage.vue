@@ -106,7 +106,7 @@ const submit = async () => {
       </div>
       
       <div class="pt-4 flex flex-col gap-4">
-        <div class="text-xs text-text-muted">Your first audit will run immediately after creation.</div>
+        <div class="text-xs text-text-muted">Your first audit will run when you click Check Now on the monitor page.</div>
         <BaseButton variant="primary" type="submit" class="w-full sm:w-auto self-start" :disabled="isSubmitting">
           {{ isSubmitting ? 'Adding...' : 'ADD MONITOR ↗' }}
         </BaseButton>

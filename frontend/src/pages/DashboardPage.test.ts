@@ -9,6 +9,8 @@ vi.mock('vue-router', () => ({
 
 const fetchUrls = vi.fn();
 const stopAllPolling = vi.fn();
+const triggerAudit = vi.fn();
+const startPolling = vi.fn();
 
 const urlState = {
   urls: [],
@@ -24,8 +26,8 @@ vi.mock('../stores/urlStore', () => ({
 vi.mock('../stores/auditStore', () => ({
   useAuditStore: () => ({
     stopAllPolling,
-    triggerAudit: vi.fn(),
-    startPolling: vi.fn(),
+    triggerAudit,
+    startPolling,
   }),
 }));
 
@@ -38,6 +40,8 @@ describe('DashboardPage error state', () => {
     urlState.error = null;
     fetchUrls.mockReset();
     stopAllPolling.mockReset();
+    triggerAudit.mockReset();
+    startPolling.mockReset();
   });
 
   it('renders error banner with retry when fetch fails', async () => {
@@ -70,6 +74,69 @@ describe('DashboardPage error state', () => {
     const wrapper = mount(DashboardPage, { attachTo: document.body });
     expect(wrapper.text()).toContain('NO MONITORS YET');
     expect(wrapper.text()).not.toContain('Failed to fetch');
+    wrapper.unmount();
+  });
+});
+
+describe('DashboardPage Check Now feedback', () => {
+  const sampleUrl = {
+    id: 'u1',
+    label: 'Example',
+    url: 'https://example.com',
+    is_active: true,
+    last_audit_at: null,
+    audit_runs: [],
+  };
+
+  const apiError = (message: string) =>
+    Object.assign(new Error('Request failed'), { response: { data: { error: message } } });
+
+  beforeEach(() => {
+    urlState.urls = [sampleUrl];
+    urlState.loading = false;
+    urlState.error = null;
+    triggerAudit.mockReset();
+    startPolling.mockReset();
+  });
+
+  const clickCheckNow = async (wrapper: any) => {
+    const btn = wrapper.findAll('button').find((b: any) => b.text().includes('Check Now'));
+    expect(btn).toBeTruthy();
+    await btn!.trigger('click');
+    await flushPromises();
+  };
+
+  it('shows the backend reason when trigger is rejected with 409/429 payload', async () => {
+    triggerAudit.mockRejectedValueOnce(apiError('an audit for this URL is already pending or running'));
+    const wrapper = mount(DashboardPage, { attachTo: document.body });
+
+    await clickCheckNow(wrapper);
+
+    expect(wrapper.text()).toContain('already pending or running');
+    wrapper.unmount();
+  });
+
+  it('shows fallback message on network/timeout failure (no response)', async () => {
+    triggerAudit.mockRejectedValueOnce(new Error('Network Error'));
+    const wrapper = mount(DashboardPage, { attachTo: document.body });
+
+    await clickCheckNow(wrapper);
+
+    expect(wrapper.text()).toContain('Failed to trigger audit');
+    wrapper.unmount();
+  });
+
+  it('clears a previous error and starts polling on success', async () => {
+    triggerAudit.mockRejectedValueOnce(apiError('already pending or running'));
+    const wrapper = mount(DashboardPage, { attachTo: document.body });
+    await clickCheckNow(wrapper);
+    expect(wrapper.text()).toContain('already pending or running');
+
+    triggerAudit.mockResolvedValueOnce({ id: 'audit-1' });
+    await clickCheckNow(wrapper);
+
+    expect(wrapper.text()).not.toContain('already pending or running');
+    expect(startPolling).toHaveBeenCalledWith('audit-1', expect.any(Function));
     wrapper.unmount();
   });
 });

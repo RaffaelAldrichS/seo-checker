@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onMounted, onUnmounted, computed, watch } from 'vue';
+import { onMounted, onUnmounted, computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
 import { useUrlStore } from '../stores/urlStore';
 import { useAuditStore } from '../stores/auditStore';
@@ -43,14 +43,20 @@ watch(latestAudit, (newAudit) => {
   }
 }, { immediate: true });
 
+const triggerError = ref('');
+
 const handleCheckNow = async () => {
   try {
     const audit = await auditStore.triggerAudit(urlId.value);
+    triggerError.value = '';
     auditStore.startPolling(audit.id, () => {
       urlStore.fetchUrl(urlId.value);
     });
-  } catch (e) {
-    console.error(e);
+  } catch (err: any) {
+    // Backend already returns a clear reason (409 concurrent run, 429 rate
+    // limit, 503 queue full); network/timeout failures use a fallback. Never
+    // fail silently — the button must not look like it did nothing.
+    triggerError.value = err?.response?.data?.error || 'Failed to trigger audit';
   }
 };
 
@@ -112,6 +118,10 @@ const formatMs = (ms: number | null): string => {
         </div>
       </div>
     </header>
+
+    <div v-if="triggerError" class="mt-6 border border-status-error/30 rounded-xl bg-status-error/5 px-4 py-3 text-sm text-status-error">
+      {{ triggerError }}
+    </div>
 
     <!-- Latest Audit State -->
     <div v-if="isRunning || latestAudit?.status === 'failed'">
