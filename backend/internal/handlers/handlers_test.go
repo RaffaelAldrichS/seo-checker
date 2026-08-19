@@ -408,3 +408,243 @@ func TestWorkerRecoversFromPanic(t *testing.T) {
 		t.Errorf("expected failure message about worker crash, got %v", failed.ErrorMessage)
 	}
 }
+
+// TestDBErrorsDoNotLeakInternalDetails guards the "no raw driver error in
+// response bodies" contract (see url_handler.go SendDBError, commit 883b69c).
+// It opens a real connection, then closes the pool so every later query fails,
+// and asserts the URL/audit endpoints reply with the generic DB_ERROR payload
+// and never echo the underlying driver text. This is the anti-backslide
+// regression for the audit_handler call sites that used to pass err.Error()
+// straight to the client. Like the other handler tests it needs a live
+// TEST_DATABASE_URL. (A GORM postgres Dialector pings eagerly during Open, so
+// a dead DSN cannot be used to construct the failing handle.)
+func TestDBErrorsDoNotLeakInternalDetails(t *testing.T) {
+	dsn := os.Getenv("TEST_DATABASE_URL")
+	if dsn == "" {
+		t.Skip("TEST_DATABASE_URL not set — skipping integration test")
+	}
+
+	db, cleanup, err := database.Connect(dsn)
+	if err != nil {
+		t.Skipf("postgres unavailable (%v) — skipping integration test", err)
+	}
+	defer cleanup()
+
+	sqlDB, err := db.DB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Close the pool now that GORM has finished initializing. Every subsequent
+	// query fails with "sql: database is closed".
+	if err := sqlDB.Close(); err != nil {
+		t.Fatal(err)
+	}
+
+	gin.SetMode(gin.TestMode)
+	router := gin.Default()
+	urlHandler := handlers.NewURLHandler(db)
+	auditHandler := handlers.NewAuditHandler(db, &mockPSIService{}, make(chan handlers.AuditJob))
+	router.POST("/api/v1/urls", urlHandler.Create)
+	router.GET("/api/v1/urls", urlHandler.List)
+	router.POST("/api/v1/urls/:id/audits", auditHandler.TriggerAudit)
+	router.GET("/api/v1/urls/:id/audits", auditHandler.GetAuditHistory)
+	router.GET("/api/v1/audits/:id", auditHandler.GetAuditDetail)
+
+	unknown := uuid.NewString()
+	tests := []struct {
+		name   string
+		method string
+		path   string
+	}{
+		{"URL create", "POST", "/api/v1/urls"},
+		{"URL list", "GET", "/api/v1/urls"},
+		{"Trigger audit", "POST", "/api/v1/urls/" + unknown + "/audits"},
+		{"Audit history", "GET", "/api/v1/urls/" + unknown + "/audits"},
+		{"Audit detail", "GET", "/api/v1/audits/" + unknown},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			body := bytes.NewBufferString(`{"label":"x","url":"https://example.com","check_interval_minutes":60}`)
+			req, _ := http.NewRequest(tc.method, tc.path, body)
+			if tc.method == http.MethodPost && tc.path == "/api/v1/urls" {
+				req.Header.Set("Content-Type", "application/json")
+			}
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+
+			if w.Code != http.StatusInternalServerError {
+				t.Fatalf("expected 500, got %d (body %s)", w.Code, w.Body.String())
+			}
+			respBody := w.Body.String()
+			if strings.Contains(respBody, "closed") || strings.Contains(respBody, "connection") {
+				t.Errorf("response leaked driver internals: %s", respBody)
+			}
+			var resp handlers.ErrorResponse
+			if err := json.Unmarshal(w.Body.Bytes(), &resp); err != nil {
+				t.Fatalf("expected ErrorResponse JSON, got %v (body %s)", err, respBody)
+			}
+			if resp.Code != "DB_ERROR" || resp.Error == "" {
+				t.Errorf("expected generic DB_ERROR payload, got %+v", resp)
+			}
+		})
+	}
+}
+
+// TestGetAuditHistoryPagination exercises every interesting corner of the
+// history pagination parse: missing/zero/negative/non-numeric/gigantic limit,
+// negative offset, and offset past the data set — not just the giant-limit
+// example from the audit. Effective values must be echoed in X-Pagination-*
+// headers, and a clamped limit must be visible to the caller (never silent).
+func TestGetAuditHistoryPagination(t *testing.T) {
+	router, db, _, cleanup := setupTestRouter(t)
+	defer cleanup()
+
+	u := models.URL{
+		ID:                   uuid.New(),
+		Label:                "Pages",
+		URL:                  "https://pages.example.com",
+		CheckIntervalMinutes: 1440,
+		IsActive:             true,
+	}
+	if err := db.Create(&u).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	// 5 done runs spread over time; index 4 is the newest.
+	now := time.Now()
+	var latestID uuid.UUID
+	for i := 0; i < 5; i++ {
+		score := float64(70 + i)
+		run := models.AuditRun{
+			ID:               uuid.New(),
+			URLID:            u.ID,
+			TriggeredAt:      now.Add(time.Duration(i) * time.Minute),
+			PerformanceScore: &score,
+			Source:           "api",
+			Status:           "done",
+		}
+		if i == 4 {
+			latestID = run.ID
+		}
+		if err := db.Create(&run).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	get := func(path string) (*httptest.ResponseRecorder, []models.AuditRun) {
+		req, _ := http.NewRequest("GET", "/api/v1/urls/"+u.ID.String()+"/audits"+path, nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: expected 200, got %d (body %s)", path, w.Code, w.Body.String())
+		}
+		var runs []models.AuditRun
+		if err := json.Unmarshal(w.Body.Bytes(), &runs); err != nil {
+			t.Fatalf("GET %s: decode: %v (body %s)", path, err, w.Body.String())
+		}
+		return w, runs
+	}
+
+	t.Run("no params -> default limit 50", func(t *testing.T) {
+		w, runs := get("")
+		if len(runs) != 5 {
+			t.Errorf("expected 5 runs, got %d", len(runs))
+		}
+		if got := w.Header().Get("X-Pagination-Limit"); got != "50" {
+			t.Errorf("expected limit header 50, got %q", got)
+		}
+		if got := w.Header().Get("X-Pagination-Offset"); got != "0" {
+			t.Errorf("expected offset header 0, got %q", got)
+		}
+		if got := w.Header().Get("X-Pagination-Count"); got != "5" {
+			t.Errorf("expected count header 5, got %q", got)
+		}
+	})
+
+	t.Run("limit honored + newest first", func(t *testing.T) {
+		_, runs := get("?limit=3")
+		if len(runs) != 3 {
+			t.Fatalf("expected 3 runs, got %d", len(runs))
+		}
+		if runs[0].ID != latestID {
+			t.Errorf("expected newest run first, got %s", runs[0].ID)
+		}
+	})
+
+	t.Run("limit=0 falls back to default", func(t *testing.T) {
+		w, runs := get("?limit=0")
+		if len(runs) != 5 {
+			t.Errorf("expected 5 runs, got %d", len(runs))
+		}
+		if got := w.Header().Get("X-Pagination-Limit"); got != "50" {
+			t.Errorf("expected limit header 50, got %q", got)
+		}
+	})
+
+	t.Run("negative limit falls back to default", func(t *testing.T) {
+		w, runs := get("?limit=-7")
+		if len(runs) != 5 {
+			t.Errorf("expected 5 runs, got %d", len(runs))
+		}
+		if got := w.Header().Get("X-Pagination-Limit"); got != "50" {
+			t.Errorf("expected limit header 50, got %q", got)
+		}
+	})
+
+	t.Run("non-numeric limit falls back to default", func(t *testing.T) {
+		w, runs := get("?limit=abc")
+		if len(runs) != 5 {
+			t.Errorf("expected 5 runs, got %d", len(runs))
+		}
+		if got := w.Header().Get("X-Pagination-Limit"); got != "50" {
+			t.Errorf("expected limit header 50, got %q", got)
+		}
+	})
+
+	t.Run("oversized limit clamped to 100 (visible in header)", func(t *testing.T) {
+		w, runs := get("?limit=999999999")
+		if len(runs) != 5 {
+			t.Errorf("expected 5 runs, got %d", len(runs))
+		}
+		if got := w.Header().Get("X-Pagination-Limit"); got != "100" {
+			t.Errorf("expected clamped limit header 100, got %q", got)
+		}
+	})
+
+	t.Run("negative offset falls back to 0", func(t *testing.T) {
+		w, runs := get("?offset=-1")
+		if len(runs) != 5 {
+			t.Errorf("expected 5 runs, got %d", len(runs))
+		}
+		if got := w.Header().Get("X-Pagination-Offset"); got != "0" {
+			t.Errorf("expected offset header 0, got %q", got)
+		}
+	})
+
+	t.Run("offset + limit combination", func(t *testing.T) {
+		w, runs := get("?offset=3&limit=2")
+		if len(runs) != 2 {
+			t.Fatalf("expected 2 runs, got %d", len(runs))
+		}
+		if got := w.Header().Get("X-Pagination-Limit"); got != "2" {
+			t.Errorf("expected limit header 2, got %q", got)
+		}
+		if got := w.Header().Get("X-Pagination-Offset"); got != "3" {
+			t.Errorf("expected offset header 3, got %q", got)
+		}
+		if runs[0].ID == latestID {
+			t.Errorf("offset=3 must skip the newest runs, latest returned first: %s", runs[0].ID)
+		}
+	})
+
+	t.Run("offset past data set returns empty", func(t *testing.T) {
+		w, runs := get("?offset=99")
+		if len(runs) != 0 {
+			t.Errorf("expected 0 runs, got %d", len(runs))
+		}
+		if got := w.Header().Get("X-Pagination-Count"); got != "0" {
+			t.Errorf("expected count header 0, got %q", got)
+		}
+	})
+}

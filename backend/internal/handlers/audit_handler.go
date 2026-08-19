@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -15,6 +16,17 @@ import (
 	"github.com/yourhandle/seo-checker/internal/services"
 	"gorm.io/gorm"
 )
+
+// maxAuditAttempts bounds retries on transient PSI failures (Google 429 rate
+// limiting / shared-quota exhaustion). Each attempt carries its own 60s
+// context timeout, so a single job's worst case stays bounded (attempts × 60s
+// plus the backoff delays) instead of hammering the quota forever.
+const maxAuditAttempts = 3
+
+// rateLimitBackoff is the delay between retries after a PSI 429, indexed by
+// attempt-1. Must hold at least maxAuditAttempts-1 entries; overridden to
+// tiny values in tests.
+var rateLimitBackoff = []time.Duration{10 * time.Second, 30 * time.Second}
 
 type AuditJob struct {
 	AuditRunID uuid.UUID
@@ -49,7 +61,7 @@ func (h *AuditHandler) TriggerAudit(c *gin.Context) {
 		if err == gorm.ErrRecordNotFound {
 			SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
 		} else {
-			SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+			SendDBError(c, err)
 		}
 		return
 	}
@@ -61,7 +73,7 @@ func (h *AuditHandler) TriggerAudit(c *gin.Context) {
 	if err := h.db.Model(&models.AuditRun{}).
 		Where("url_id = ? AND status IN ?", urlID, []string{"pending", "running"}).
 		Count(&inflight).Error; err != nil {
-		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		SendDBError(c, err)
 		return
 	}
 	if inflight > 0 {
@@ -86,7 +98,7 @@ func (h *AuditHandler) TriggerAudit(c *gin.Context) {
 			SendError(c, http.StatusConflict, "an audit for this URL is already pending or running", "AUDIT_IN_PROGRESS")
 			return
 		}
-		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		SendDBError(c, err)
 		return
 	}
 
@@ -111,6 +123,39 @@ func (h *AuditHandler) TriggerAudit(c *gin.Context) {
 	}
 }
 
+// Pagination bounds for GetAuditHistory: default 50, hard cap 100 so a single
+// request can never pull the whole audit_runs table. Effective values are
+// echoed in X-Pagination-* headers so a caller whose limit was clamped knows
+// the payload is truncated. (Offset pagination is kept as-is; keyset
+// pagination is a separate, deferred improvement.)
+const (
+	defaultHistoryLimit = 50
+	maxHistoryLimit     = 100
+)
+
+// parseHistoryPagination reads and sanitizes the limit/offset query params.
+// Malformed, zero or negative values fall back to the defaults instead of
+// being rejected, which matches the pre-existing permissive behavior.
+func parseHistoryPagination(c *gin.Context) (limit, offset int) {
+	limit = defaultHistoryLimit
+	if raw := c.Query("limit"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			limit = n
+		}
+	}
+	if limit > maxHistoryLimit {
+		limit = maxHistoryLimit
+	}
+
+	offset = 0
+	if raw := c.Query("offset"); raw != "" {
+		if n, err := strconv.Atoi(raw); err == nil && n > 0 {
+			offset = n
+		}
+	}
+	return limit, offset
+}
+
 func (h *AuditHandler) GetAuditHistory(c *gin.Context) {
 	urlIDStr := c.Param("id")
 	urlID, err := uuid.Parse(urlIDStr)
@@ -119,18 +164,11 @@ func (h *AuditHandler) GetAuditHistory(c *gin.Context) {
 		return
 	}
 
-	// Pagination
-	limitStr := c.DefaultQuery("limit", "50")
-	offsetStr := c.DefaultQuery("offset", "0")
-
-	limit, err := strconv.Atoi(limitStr)
-	if err != nil || limit <= 0 {
-		limit = 50
-	}
-	offset, err := strconv.Atoi(offsetStr)
-	if err != nil || offset < 0 {
-		offset = 0
-	}
+	limit, offset := parseHistoryPagination(c)
+	// Echo the effective pagination so a clamped caller knows how many rows to
+	// expect and that more may exist (count == limit is a truncation signal).
+	c.Header("X-Pagination-Limit", strconv.Itoa(limit))
+	c.Header("X-Pagination-Offset", strconv.Itoa(offset))
 
 	var runs []models.AuditRun
 	// Ambil tanpa raw_json untuk list historis agar performa ringan
@@ -140,10 +178,11 @@ func (h *AuditHandler) GetAuditHistory(c *gin.Context) {
 		Limit(limit).
 		Offset(offset).
 		Find(&runs).Error; err != nil {
-		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+		SendDBError(c, err)
 		return
 	}
 
+	c.Header("X-Pagination-Count", strconv.Itoa(len(runs)))
 	c.JSON(http.StatusOK, runs)
 }
 
@@ -160,7 +199,7 @@ func (h *AuditHandler) GetAuditDetail(c *gin.Context) {
 		if err == gorm.ErrRecordNotFound {
 			SendError(c, http.StatusNotFound, "Audit run not found", "NOT_FOUND")
 		} else {
-			SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
+			SendDBError(c, err)
 		}
 		return
 	}
@@ -217,15 +256,35 @@ func processAuditJob(db *gorm.DB, psiService services.PSIService, job AuditJob) 
 		return
 	}
 
-	// Panggil PSI API
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
+	// Panggil PSI API with bounded retries on the Google 429 (shared quota
+	// exhaustion). A rate-limit storm previously failed every run en masse;
+	// now a job gets a short backoff before it is marked failed, so a brief
+	// quota spike does not permanently lose audits.
+	var res *models.AuditRun
+	var err error
+	attempt := 0
+	for attempt = 1; attempt <= maxAuditAttempts; attempt++ {
+		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+		res, err = psiService.RunAudit(ctx, job.URL, "mobile")
+		cancel()
 
-	res, err := psiService.RunAudit(ctx, job.URL, "mobile")
+		if err == nil {
+			break
+		}
+		if !errors.Is(err, services.ErrRateLimited) || attempt == maxAuditAttempts {
+			break
+		}
+		delay := rateLimitBackoff[attempt-1]
+		slog.Warn("psi rate limited, retrying",
+			"url", job.URL, "audit_run_id", job.AuditRunID,
+			"attempt", attempt, "max_attempts", maxAuditAttempts, "retry_in", delay)
+		time.Sleep(delay)
+	}
+
 	if err != nil {
 		status := "failed"
 		errMsg := err.Error()
-		slog.Warn("psi audit failed", "url", job.URL, "audit_run_id", job.AuditRunID, "error", errMsg)
+		slog.Warn("psi audit failed", "url", job.URL, "audit_run_id", job.AuditRunID, "attempt", attempt, "error", errMsg)
 		if uerr := db.Model(&models.AuditRun{}).Where("id = ?", job.AuditRunID).Updates(models.AuditRun{
 			Status:       status,
 			ErrorMessage: &errMsg,
