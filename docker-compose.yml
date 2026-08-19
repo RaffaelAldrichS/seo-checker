@@ -30,8 +30,11 @@ services:
       APP_ENV: "${APP_ENV:-development}"
       GIN_MODE: "${GIN_MODE:-release}"
       API_TOKEN: "${API_TOKEN:-}"
-    ports:
-      - "8080:8080"
+      RETENTION_DAYS: "${RETENTION_DAYS:-30}"
+    # Backend is intentionally NOT published to the host. All traffic must flow
+    # through the nginx frontend (:80), which proxies /api + /health and,
+    # optionally, gates with basic-auth. Direct 8080 exposure would bypass
+    # nginx security headers and let clients spoof X-Forwarded-For.
     depends_on:
       postgres:
         condition: service_healthy
@@ -46,7 +49,8 @@ services:
     build:
       context: ./frontend
       args:
-        VITE_API_TOKEN: "${VITE_API_TOKEN:-}"
+        BASIC_AUTH_USER: "${BASIC_AUTH_USER:-}"
+        BASIC_AUTH_PASSWORD: "${BASIC_AUTH_PASSWORD:-}"
     container_name: seo_checker_frontend
     ports:
       - "80:80"

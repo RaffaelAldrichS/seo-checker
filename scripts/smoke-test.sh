@@ -9,9 +9,14 @@ TARGET_URL="${TARGET_URL:-https://example.com}"
 LABEL="smoke-$(date +%s)"
 API="$BASE_URL/api/v1"
 API_TOKEN="${API_TOKEN:-}"
+BASIC_AUTH_USER="${BASIC_AUTH_USER:-}"
+BASIC_AUTH_PASSWORD="${BASIC_AUTH_PASSWORD:-}"
 AUTH_ARGS=()
 if [ -n "$API_TOKEN" ]; then
   AUTH_ARGS=(-H "Authorization: Bearer $API_TOKEN")
+fi
+if [ -n "$BASIC_AUTH_PASSWORD" ]; then
+  AUTH_ARGS+=(-u "${BASIC_AUTH_USER:-admin}:$BASIC_AUTH_PASSWORD")
 fi
 
 echo "==> [1/5] health"

@@ -53,17 +53,24 @@ time. Single-user SaaS (MVP).
 |---|---|---|---|
 | `DATABASE_URL` | ✅ | — | PostgreSQL DSN. Saat Docker, di-override ke container `postgres`. |
 | `PSI_API_KEY` | ✅* | — | Google PSI API key. (*Wajib agar audit sukses; tanpa key audit gagal.) |
-| `API_TOKEN` | — | kosong | Jika diisi, seluruh `/api/v1` butuh header `Authorization: Bearer <API_TOKEN>`. **Wajib saat deploy publik.** |
-| `VITE_API_TOKEN` | — | — | Build-time token frontend (nilai sama dengan `API_TOKEN`), dikirim sebagai Bearer ke backend. |
-| `APP_PORT` | — | `8080` | Port HTTP backend. |
-| `APP_ENV` | — | `development` | `production` menonaktifkan AutoMigrate. |
+| `API_TOKEN` | ⚠️ prod | — | Bearer untuk seluruh `/api/v1`. **Fail-fast: backend menolak start bila `APP_ENV=production` tanpa token.** |
+| `BASIC_AUTH_USER` / `BASIC_AUTH_PASSWORD` | — | — | Basic-auth di pintu masuk nginx (opsional, direkomendasikan utk deploy publik). |
+| `APP_ENV` | — | `development` | `production` mewajibkan `API_TOKEN`. |
+| `APP_PORT` | — | `8080` | Port HTTP backend (internal). |
 | `WORKER_CONCURRENCY` | — | `4` | Jumlah worker goroutine untuk antrian audit. |
-| `ALLOWED_ORIGINS` | — | `http://localhost` | Origin CORS diizinkan (pisahkan dengan koma). `*` membuka CORS tanpa credentials. |
+| `RETENTION_DAYS` | — | `30` | Umur maksimum raw JSON audit sebelum dibersihkan scheduler (score/CWV tetap). |
+| `ALLOWED_ORIGINS` | — | `*` | Origin CORS diizinkan (pisahkan koma). `*` membuka CORS tanpa credentials. |
 | `GIN_MODE` | — | `debug` | Gin mode: `debug` / `release` / `test`. |
+| `POSTGRES_PORT` | — | `5432` | Port yang dipublikasikan ke host utk container postgres. |
 
-> **Deploy publik:** set `API_TOKEN` (backend) dan `VITE_API_TOKEN` (frontend) dulu.
-> Build frontend **setelah** `API_TOKEN` ditentukan, karena token frontend di-compile saat build.
-> Layering tambahan: jalankan di belakang reverse proxy dengan basic-auth dan TLS.
+> **Deploy publik (minimum):**
+> 1. Set `BASIC_AUTH_USER` + `BASIC_AUTH_PASSWORD` (prompt login browser di nginx).
+> 2. Set `APP_ENV=production` **dan** `API_TOKEN` (backend fail-fast mewajibkannya).
+> 3. Jalankan di belakang TLS (rekomendasi: Caddy / reverse proxy HTTPS), karena basic-auth tanpa TLS akan bocor.
+>
+> Schema database di-migrasi otomatis saat backend start menggunakan SQL
+> versioned (`backend/internal/database/migrations/`, via golang-migrate).
+> Punya rollback: setiap migrasi punya file `.down.sql`.
 
 ## Scripts
 
