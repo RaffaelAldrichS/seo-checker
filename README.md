@@ -92,14 +92,6 @@ docker-compose.yml           postgres + backend + frontend (nginx)
 scripts/smoke-test.sh        End-to-end smoke test
 ```
 
-## Screenshots
-
-> Tambahkan screenshot: Dashboard, Audit History (chart), Audit Detail.
-> *(placeholder)*
-
-![Dashboard](docs/screenshots/dashboard.png "Dashboard")
-![History](docs/screenshots/history.png "Audit History")
-
 ## License
 
 Proprietary — internal project.
