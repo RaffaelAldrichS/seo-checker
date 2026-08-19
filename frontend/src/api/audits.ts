@@ -7,8 +7,10 @@ export const auditApi = {
     return data;
   },
 
-  async getAudit(id: string): Promise<AuditRun> {
-    const { data } = await apiClient.get<AuditRun>(`/audits/${id}`);
+  // light=true skips the multi-MB raw_json payload; used by status polling.
+  // The full run (with raw_json) is fetched once with light=false.
+  async getAudit(id: string, light = false): Promise<AuditRun> {
+    const { data } = await apiClient.get<AuditRun>(`/audits/${id}${light ? '?light=1' : ''}`);
     return data;
   },
 

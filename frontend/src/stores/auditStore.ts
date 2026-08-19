@@ -60,7 +60,9 @@ export const useAuditStore = defineStore('audit', () => {
       if (!activePolls.value.has(auditId)) return;
 
       try {
-        const audit = await auditApi.getAudit(auditId);
+        // Light poll: status/scores only, never the multi-MB raw_json. The
+        // full payload is fetched once in fetchAudit when the page opens.
+        const audit = await auditApi.getAudit(auditId, true);
         
         // Update audits list if it contains this audit
         const index = audits.value.findIndex(a => a.id === auditId);

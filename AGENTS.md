@@ -13,7 +13,12 @@ Website Speed & SEO Checker — wraps the PageSpeed Insights API to monitor and 
 
 - Follow clean architecture patterns.
 - Business logic in `backend/internal/services`.
-- Database actions in `backend/internal/database`.
+- DB plumbing — connection pool, versioned migrations, retention/prune,
+  stale-run recovery — lives in `backend/internal/database`.
+- Known deviation: run-scoped read/write queries (URL CRUD, audit runs) are
+  issued directly in `backend/internal/handlers` via GORM, not centralized in
+  `internal/database`. Accepted for the current single-user MVP scale; revisit
+  and consolidate behind a service/repository layer when moving past it.
 - Handlers in `backend/internal/handlers`.
 - Keep frontend components modular and clean.
 

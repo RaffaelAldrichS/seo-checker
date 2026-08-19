@@ -17,6 +17,7 @@ import (
 	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/handlers"
 	"github.com/yourhandle/seo-checker/internal/models"
+	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
 
@@ -489,6 +490,73 @@ func TestDBErrorsDoNotLeakInternalDetails(t *testing.T) {
 			}
 		})
 	}
+}
+
+// TestAuditDetailLightSkipsRawJSON pins the "light" read used by frontend
+// polling: it must return the same run without the multi-MB raw_json payload.
+// The full detail (with raw_json) stays the default so opening a page still
+// fetches everything once.
+func TestAuditDetailLightSkipsRawJSON(t *testing.T) {
+	router, db, _, cleanup := setupTestRouter(t)
+	defer cleanup()
+
+	u := models.URL{
+		ID:                   uuid.New(),
+		Label:                "Light",
+		URL:                  "https://light.example.com",
+		CheckIntervalMinutes: 1440,
+		IsActive:             true,
+	}
+	if err := db.Create(&u).Error; err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	raw := datatypes.JSON([]byte(`{"lighthouse":{"score":0.9}}`))
+	run := models.AuditRun{
+		ID:          uuid.New(),
+		URLID:       u.ID,
+		TriggeredAt: now,
+		Status:      "done",
+		Source:      "api",
+		RawJSON:     raw,
+	}
+	if err := db.Create(&run).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	get := func(path string) models.AuditRun {
+		req, _ := http.NewRequest("GET", "/api/v1/audits/"+run.ID.String()+path, nil)
+		w := httptest.NewRecorder()
+		router.ServeHTTP(w, req)
+		if w.Code != http.StatusOK {
+			t.Fatalf("GET %s: expected 200, got %d (body %s)", path, w.Code, w.Body.String())
+		}
+		var got models.AuditRun
+		if err := json.Unmarshal(w.Body.Bytes(), &got); err != nil {
+			t.Fatalf("GET %s: decode: %v", path, err)
+		}
+		return got
+	}
+
+	t.Run("default returns raw_json", func(t *testing.T) {
+		got := get("")
+		if got.ID != run.ID {
+			t.Errorf("expected run %s, got %s", run.ID, got.ID)
+		}
+		if len(got.RawJSON) == 0 {
+			t.Error("expected raw_json on the default detail read")
+		}
+	})
+
+	t.Run("light=1 omits raw_json", func(t *testing.T) {
+		got := get("?light=1")
+		if got.ID != run.ID {
+			t.Errorf("expected run %s, got %s", run.ID, got.ID)
+		}
+		if len(got.RawJSON) != 0 {
+			t.Error("light read must not return raw_json")
+		}
+	})
 }
 
 // TestGetAuditHistoryPagination exercises every interesting corner of the

@@ -76,6 +76,19 @@ describe('DashboardPage error state', () => {
     expect(wrapper.text()).not.toContain('Failed to fetch');
     wrapper.unmount();
   });
+
+  it('includes a zero performance score in the site-health aggregate', async () => {
+    urlState.urls = [
+      { id: 'u1', label: 'A', url: 'https://a.example.com', is_active: true, last_audit_at: null, audit_runs: [{ performance_score: 0 }] },
+      { id: 'u2', label: 'B', url: 'https://b.example.com', is_active: true, last_audit_at: null, audit_runs: [{ performance_score: 100 }] },
+    ];
+    const wrapper = mount(DashboardPage, { attachTo: document.body });
+
+    // Average of 0 and 100 is 50 — a truthy filter would wrongly drop the 0
+    // and yield 100 instead.
+    expect(wrapper.text()).toContain('50');
+    wrapper.unmount();
+  });
 });
 
 describe('DashboardPage Check Now feedback', () => {

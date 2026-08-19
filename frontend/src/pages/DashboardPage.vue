@@ -47,7 +47,9 @@ const getHealthStatus = (score: number | null) => {
 
 const aggregateScore = computed(() => {
   if (!urlStore.urls.length) return null;
-  const urlsWithScore = urlStore.urls.filter(u => u.audit_runs?.[0]?.performance_score);
+  // A score of 0 is a legitimate Lighthouse result (total failure), not
+  // "missing" data — keep it in the average. Only null scores are excluded.
+  const urlsWithScore = urlStore.urls.filter((u) => u.audit_runs?.[0]?.performance_score !== null && u.audit_runs?.[0]?.performance_score !== undefined);
   if (!urlsWithScore.length) return null;
   const sum = urlsWithScore.reduce((acc, u) => acc + (u.audit_runs?.[0]?.performance_score ?? 0), 0);
   return Math.round(sum / urlsWithScore.length);

@@ -194,8 +194,18 @@ func (h *AuditHandler) GetAuditDetail(c *gin.Context) {
 		return
 	}
 
+	// Light reads (polling) skip the multi-MB raw_json payload; the full run is
+	// only fetched once when the user actually opens the detail page.
+	light := c.Query("light") == "1"
+
 	var run models.AuditRun
-	if err := h.db.First(&run, "id = ?", id).Error; err != nil {
+	if light {
+		err = h.db.Select("id, url_id, triggered_at, performance_score, accessibility_score, best_practices_score, seo_score, lcp, cls, tbt, inp, ttfb, fcp, source, status, error_message, created_at").
+			First(&run, "id = ?", id).Error
+	} else {
+		err = h.db.First(&run, "id = ?", id).Error
+	}
+	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			SendError(c, http.StatusNotFound, "Audit run not found", "NOT_FOUND")
 		} else {

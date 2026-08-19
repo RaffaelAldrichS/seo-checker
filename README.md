@@ -59,7 +59,7 @@ time. Single-user SaaS (MVP).
 | `APP_PORT` | — | `8080` | Port HTTP backend (internal). |
 | `WORKER_CONCURRENCY` | — | `4` | Jumlah worker goroutine untuk antrian audit. |
 | `RETENTION_DAYS` | — | `30` | Umur maksimum raw JSON audit sebelum dibersihkan scheduler (score/CWV tetap). |
-| `ALLOWED_ORIGINS` | — | `*` | Origin CORS diizinkan (pisahkan koma). `*` membuka CORS tanpa credentials. |
+| `ALLOWED_ORIGINS` | — | *(tak ada origin)* | Daftar origin CORS diizinkan (pisahkan koma), mis. `http://localhost:5173`. Kosong = **deny-by-default**: tak ada origin cross-origin yang diizinkan (same-origin via reverse-proxy nginx tak terpengaruh). `*` membuka CORS ke origin mana pun (tanpa credentials). |
 | `GIN_MODE` | — | `debug` | Gin mode: `debug` / `release` / `test`. |
 | `POSTGRES_PORT` | — | `5432` | Port yang dipublikasikan ke host utk container postgres. |
 
