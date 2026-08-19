@@ -2,7 +2,7 @@ package handlers
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"sync"
@@ -10,6 +10,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/models"
 	"github.com/yourhandle/seo-checker/internal/services"
 	"gorm.io/gorm"
@@ -78,6 +79,13 @@ func (h *AuditHandler) TriggerAudit(c *gin.Context) {
 	}
 
 	if err := h.db.Create(&auditRun).Error; err != nil {
+		// A concurrent request may have created an in-flight run for this URL
+		// between our count check and this insert. The DB partial unique index
+		// is the hard arbiter: map the violation to a clean 409.
+		if database.IsUniqueViolation(err) {
+			SendError(c, http.StatusConflict, "an audit for this URL is already pending or running", "AUDIT_IN_PROGRESS")
+			return
+		}
 		SendError(c, http.StatusInternalServerError, err.Error(), "DB_ERROR")
 		return
 	}
@@ -95,7 +103,10 @@ func (h *AuditHandler) TriggerAudit(c *gin.Context) {
 		auditRun.Status = "failed"
 		errMsg := "Audit queue is full"
 		auditRun.ErrorMessage = &errMsg
-		h.db.Save(&auditRun)
+		if err := h.db.Save(&auditRun).Error; err != nil {
+			slog.Error("failed to persist queue-full run", "audit_run_id", auditRun.ID, "error", err)
+		}
+		slog.Warn("audit queue full, rejecting trigger", "url_id", urlID, "audit_run_id", auditRun.ID)
 		SendError(c, http.StatusServiceUnavailable, "Audit queue is full, try again later", "QUEUE_FULL")
 	}
 }
@@ -158,12 +169,12 @@ func (h *AuditHandler) GetAuditDetail(c *gin.Context) {
 }
 
 // StartAuditWorker processes the audit queue asynchronously with a fixed pool of worker goroutines.
-func StartAuditWorker(ctx context.Context, db *gorm.DB, psiService services.PSIService, jobChan <-chan AuditJob, workerConcurrency int64) {
+func StartAuditWorker(ctx context.Context, db *gorm.DB, psiService services.PSIService, jobChan <-chan AuditJob, workerConcurrency int) {
 	var wg sync.WaitGroup
 
-	log.Printf("Starting audit worker with concurrency: %d", workerConcurrency)
+	slog.Info("starting audit worker", "concurrency", workerConcurrency)
 
-	for i := int64(0); i < workerConcurrency; i++ {
+	for i := 0; i < workerConcurrency; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
@@ -182,12 +193,29 @@ func StartAuditWorker(ctx context.Context, db *gorm.DB, psiService services.PSIS
 	}
 
 	wg.Wait()
-	log.Println("All audit workers finished")
+	slog.Info("all audit workers finished")
 }
 
 func processAuditJob(db *gorm.DB, psiService services.PSIService, job AuditJob) {
-	// Update status ke running
-	db.Model(&models.AuditRun{}).Where("id = ?", job.AuditRunID).Update("status", "running")
+	// A panic in one job must not kill the worker goroutine (and stall that
+	// run forever). Mark the run failed so the schedulers can move on.
+	defer func() {
+		if r := recover(); r != nil {
+			slog.Error("audit worker recovered from panic", "audit_run_id", job.AuditRunID, "url_id", job.URLID, "panic", r)
+			errMsg := "worker crashed during audit"
+			if err := db.Model(&models.AuditRun{}).
+				Where("id = ?", job.AuditRunID).
+				Updates(models.AuditRun{Status: "failed", ErrorMessage: &errMsg}).Error; err != nil {
+				slog.Error("failed to mark crashed run as failed", "audit_run_id", job.AuditRunID, "error", err)
+			}
+		}
+	}()
+
+	if err := db.Model(&models.AuditRun{}).Where("id = ?", job.AuditRunID).Update("status", "running").Error; err != nil {
+		// The run likely no longer exists (deleted URL); nothing to do.
+		slog.Warn("failed to set audit run to running", "audit_run_id", job.AuditRunID, "error", err)
+		return
+	}
 
 	// Panggil PSI API
 	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
@@ -197,16 +225,17 @@ func processAuditJob(db *gorm.DB, psiService services.PSIService, job AuditJob) 
 	if err != nil {
 		status := "failed"
 		errMsg := err.Error()
-		db.Model(&models.AuditRun{}).Where("id = ?", job.AuditRunID).Updates(models.AuditRun{
+		slog.Warn("psi audit failed", "url", job.URL, "audit_run_id", job.AuditRunID, "error", errMsg)
+		if uerr := db.Model(&models.AuditRun{}).Where("id = ?", job.AuditRunID).Updates(models.AuditRun{
 			Status:       status,
 			ErrorMessage: &errMsg,
-		})
+		}).Error; uerr != nil {
+			slog.Error("failed to persist failed audit run", "audit_run_id", job.AuditRunID, "error", uerr)
+		}
 		return
 	}
 
-	// Update record audit_run dengan data hasil audit
-	now := time.Now()
-	db.Model(&models.AuditRun{}).Where("id = ?", job.AuditRunID).Updates(models.AuditRun{
+	if err := db.Model(&models.AuditRun{}).Where("id = ?", job.AuditRunID).Updates(models.AuditRun{
 		Status:             "done",
 		PerformanceScore:   res.PerformanceScore,
 		AccessibilityScore: res.AccessibilityScore,
@@ -219,8 +248,11 @@ func processAuditJob(db *gorm.DB, psiService services.PSIService, job AuditJob) 
 		TTFB:               res.TTFB,
 		FCP:                res.FCP,
 		RawJSON:            res.RawJSON,
-	})
+	}).Error; err != nil {
+		slog.Error("failed to persist completed audit run", "audit_run_id", job.AuditRunID, "error", err)
+	}
 
-	// Update last_audit_at di tabel URL
-	db.Model(&models.URL{}).Where("id = ?", job.URLID).Update("last_audit_at", now)
+	if err := db.Model(&models.URL{}).Where("id = ?", job.URLID).Update("last_audit_at", time.Now()).Error; err != nil {
+		slog.Warn("failed to update last_audit_at", "url_id", job.URLID, "error", err)
+	}
 }

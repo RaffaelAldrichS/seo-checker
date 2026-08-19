@@ -1,0 +1,1 @@
+DROP INDEX IF EXISTS uq_audit_runs_inflight;

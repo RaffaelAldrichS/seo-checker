@@ -1,0 +1,2 @@
+DROP TABLE IF EXISTS audit_runs;
+DROP TABLE IF EXISTS urls;

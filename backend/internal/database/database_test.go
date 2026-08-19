@@ -21,6 +21,16 @@ func testDB(t *testing.T) (*gorm.DB, func() error) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping integration test", err)
 	}
+	// Ensure schema exists and start every test from a clean slate so
+	// duplicate-key/row-count assertions are deterministic.
+	if err := database.Migrate(db); err != nil {
+		cleanup()
+		t.Fatalf("Migrate in testDB: %v", err)
+	}
+	if err := db.Exec("TRUNCATE urls, audit_runs CASCADE").Error; err != nil {
+		cleanup()
+		t.Fatalf("TRUNCATE in testDB: %v", err)
+	}
 	return db, cleanup
 }
 
@@ -34,12 +44,12 @@ func TestConnect(t *testing.T) {
 	}
 }
 
-func TestAutoMigrate(t *testing.T) {
+func TestMigrateCreatesSchema(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 
-	if err := database.AutoMigrate(db); err != nil {
-		t.Fatalf("AutoMigrate: %v", err)
+	if err := database.Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
 	}
 
 	if !db.Migrator().HasTable(&models.URL{}) {
@@ -51,14 +61,17 @@ func TestAutoMigrate(t *testing.T) {
 	if !db.Migrator().HasIndex(&models.AuditRun{}, "idx_audit_runs_url_triggered") {
 		t.Error("composite index idx_audit_runs_url_triggered not found")
 	}
+	if !db.Migrator().HasIndex(&models.AuditRun{}, "uq_audit_runs_inflight") {
+		t.Error("partial unique index uq_audit_runs_inflight not found")
+	}
 }
 
 func TestSeed(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 
-	if err := database.AutoMigrate(db); err != nil {
-		t.Fatalf("AutoMigrate: %v", err)
+	if err := database.Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
 	}
 	if err := database.Seed(db); err != nil {
 		t.Fatalf("Seed: %v", err)
@@ -81,43 +94,54 @@ func TestRecoverStaleRuns(t *testing.T) {
 	db, cleanup := testDB(t)
 	defer cleanup()
 
-	if err := database.AutoMigrate(db); err != nil {
-		t.Fatalf("AutoMigrate: %v", err)
-	}
-
-	u := models.URL{
-		ID:                   uuid.New(),
-		Label:                "Stale",
-		URL:                  "https://stale.example.com",
-		CheckIntervalMinutes: 1440,
-		IsActive:             true,
-	}
-	if err := db.Create(&u).Error; err != nil {
-		t.Fatal(err)
+	if err := database.Migrate(db); err != nil {
+		t.Fatalf("Migrate: %v", err)
 	}
 
 	now := time.Now()
+	// One URL per run: the uq_audit_runs_inflight partial unique index allows
+	// at most one pending/running run per URL.
+	newURL := func(url string) models.URL {
+		return models.URL{
+			ID:                   uuid.New(),
+			Label:                "Stale",
+			URL:                  url,
+			CheckIntervalMinutes: 1440,
+			IsActive:             true,
+		}
+	}
+
+	freshURL := newURL("https://fresh.example.com")
+	stalePendingURL := newURL("https://pending.example.com")
+	staleRunningURL := newURL("https://running.example.com")
+	doneURL := newURL("https://done.example.com")
+	for _, u := range []models.URL{freshURL, stalePendingURL, staleRunningURL, doneURL} {
+		if err := db.Create(&u).Error; err != nil {
+			t.Fatal(err)
+		}
+	}
+
 	fresh := models.AuditRun{
 		ID:          uuid.New(),
-		URLID:       u.ID,
+		URLID:       freshURL.ID,
 		TriggeredAt: now,
 		Status:      "running",
 	}
 	stalePending := models.AuditRun{
 		ID:          uuid.New(),
-		URLID:       u.ID,
+		URLID:       stalePendingURL.ID,
 		TriggeredAt: now.Add(-3 * time.Hour),
 		Status:      "pending",
 	}
 	staleRunning := models.AuditRun{
 		ID:          uuid.New(),
-		URLID:       u.ID,
+		URLID:       staleRunningURL.ID,
 		TriggeredAt: now.Add(-4 * time.Hour),
 		Status:      "running",
 	}
 	done := models.AuditRun{
 		ID:          uuid.New(),
-		URLID:       u.ID,
+		URLID:       doneURL.ID,
 		TriggeredAt: now.Add(-5 * time.Hour),
 		Status:      "done",
 	}

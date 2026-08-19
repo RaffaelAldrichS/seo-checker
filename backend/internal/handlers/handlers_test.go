@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -31,6 +33,14 @@ func (m *mockPSIService) RunAudit(ctx context.Context, targetURL string, strateg
 	}, nil
 }
 
+// panicPSIService panics so we can verify the worker recovers and marks the
+// run as failed instead of leaving it stuck in-flight forever.
+type panicPSIService struct{}
+
+func (m *panicPSIService) RunAudit(ctx context.Context, targetURL string, strategy string) (*models.AuditRun, error) {
+	panic("mock psi panic")
+}
+
 func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, chan handlers.AuditJob, func()) {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
@@ -46,9 +56,9 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, chan handlers.AuditJo
 	// Clean up tables before tests
 	db.Exec("TRUNCATE urls, audit_runs CASCADE")
 
-	if err := database.AutoMigrate(db); err != nil {
+	if err := database.Migrate(db); err != nil {
 		cleanup()
-		t.Fatalf("AutoMigrate: %v", err)
+		t.Fatalf("Migrate: %v", err)
 	}
 
 	gin.SetMode(gin.TestMode)
@@ -286,4 +296,115 @@ func TestAuditHandlers(t *testing.T) {
 			t.Fatalf("expected 409 for in-flight duplicate, got %d", w.Code)
 		}
 	})
+}
+
+// TestConcurrentTriggerExactlyOneAccepted fires many simultaneous trigger
+// requests at a fresh URL. Exactly one must be accepted (202); every other
+// outcome must be a clean 409 — never a 500 — thanks to the DB partial unique
+// index + the application error mapping.
+func TestConcurrentTriggerExactlyOneAccepted(t *testing.T) {
+	router, db, _, cleanup := setupTestRouter(t)
+	defer cleanup()
+
+	u := models.URL{
+		ID:                   uuid.New(),
+		Label:                "Race",
+		URL:                  "https://race.example.com",
+		CheckIntervalMinutes: 1440,
+		IsActive:             true,
+	}
+	if err := db.Create(&u).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	const n = 8
+	results := make(chan int, n)
+	var wg sync.WaitGroup
+	for i := 0; i < n; i++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req, _ := http.NewRequest("POST", "/api/v1/urls/"+u.ID.String()+"/audits", nil)
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, req)
+			results <- w.Code
+		}()
+	}
+	wg.Wait()
+	close(results)
+
+	accepted, conflicts, serverErrors := 0, 0, 0
+	for code := range results {
+		switch code {
+		case http.StatusAccepted:
+			accepted++
+		case http.StatusConflict:
+			conflicts++
+		default:
+			serverErrors++
+		}
+	}
+
+	if accepted != 1 {
+		t.Errorf("expected exactly 1 accepted trigger, got %d", accepted)
+	}
+	if serverErrors != 0 {
+		t.Errorf("expected 0 server errors, got %d (codes: %+v)", serverErrors, results)
+	}
+	if accepted+conflicts != n {
+		t.Errorf("expected %d-(accepted+conflicts)=0 others, got accepted=%d conflicts=%d", n, accepted, conflicts)
+	}
+}
+
+func waitForStatus(t *testing.T, db *gorm.DB, runID uuid.UUID, want string) *models.AuditRun {
+	t.Helper()
+	for i := 0; i < 100; i++ {
+		var run models.AuditRun
+		if err := db.First(&run, "id = ?", runID).Error; err != nil {
+			t.Fatalf("fetch run: %v", err)
+		}
+		if run.Status == want {
+			return &run
+		}
+		time.Sleep(50 * time.Millisecond)
+	}
+	t.Fatalf("timed out waiting for run %s to reach status %q", runID, want)
+	return nil
+}
+
+func TestWorkerRecoversFromPanic(t *testing.T) {
+	_, db, jobChan, cleanup := setupTestRouter(t)
+	defer cleanup()
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	go handlers.StartAuditWorker(ctx, db, &panicPSIService{}, jobChan, 1)
+
+	u := models.URL{
+		ID:                   uuid.New(),
+		Label:                "Panic",
+		URL:                  "https://panic.example.com",
+		CheckIntervalMinutes: 1440,
+		IsActive:             true,
+	}
+	if err := db.Create(&u).Error; err != nil {
+		t.Fatal(err)
+	}
+	run := models.AuditRun{
+		ID:          uuid.New(),
+		URLID:       u.ID,
+		TriggeredAt: time.Now(),
+		Status:      "pending",
+		Source:      "manual",
+	}
+	if err := db.Create(&run).Error; err != nil {
+		t.Fatal(err)
+	}
+
+	jobChan <- handlers.AuditJob{AuditRunID: run.ID, URLID: u.ID, URL: u.URL}
+
+	failed := waitForStatus(t, db, run.ID, "failed")
+	if failed.ErrorMessage == nil || !strings.Contains(*failed.ErrorMessage, "crashed") {
+		t.Errorf("expected failure message about worker crash, got %v", failed.ErrorMessage)
+	}
 }
