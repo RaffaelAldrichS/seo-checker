@@ -1,4 +1,4 @@
-module github.com/yourhandle/seo-checker
+module github.com/RaffaelAldrichS/baseline-seo-checker
 
 go 1.25.1
 

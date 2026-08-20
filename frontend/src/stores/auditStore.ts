@@ -25,6 +25,18 @@ export const useAuditStore = defineStore('audit', () => {
     }
   }
 
+  async function fetchGlobalAudits(limit?: number, offset?: number) {
+    loading.value = true;
+    error.value = null;
+    try {
+      audits.value = await auditApi.getGlobalAudits(limit, offset);
+    } catch (err: any) {
+      error.value = err.response?.data?.error || 'Failed to fetch global audits';
+    } finally {
+      loading.value = false;
+    }
+  }
+
   async function fetchAudit(id: string) {
     loading.value = true;
     error.value = null;
@@ -120,6 +132,7 @@ export const useAuditStore = defineStore('audit', () => {
     loading,
     error,
     fetchAudits,
+    fetchGlobalAudits,
     fetchAudit,
     triggerAudit,
     fetchHistoryBatch,

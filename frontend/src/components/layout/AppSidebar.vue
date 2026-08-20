@@ -14,9 +14,9 @@ const route = useRoute();
 
 const navItems = [
   { name: 'Overview', path: '/', icon: PhChartLineUp },
-  { name: 'Monitors', path: '#', icon: PhListMagnifyingGlass },
-  { name: 'Activity', path: '#', icon: PhPulse },
-  { name: 'Settings', path: '#', icon: PhGear },
+  { name: 'Monitors', path: '/monitors', icon: PhListMagnifyingGlass },
+  { name: 'Activity', path: '/activity', icon: PhPulse },
+  { name: 'Settings', path: '/settings', icon: PhGear },
 ];
 
 const activeNav = computed(() => navItems.findIndex((item) => isActive(item.path)));
@@ -62,7 +62,6 @@ const mobileNav = computed(() => navItems.filter((item) => item.path !== '#'));
           ></span>
           <component :is="item.icon" class="w-4 h-4" :weight="i === activeNav ? 'bold' : 'regular'" />
           {{ item.name }}
-          <span v-if="item.path === '#'" class="ml-auto text-tech font-mono border border-border-structural px-1.5 rounded-control text-text-muted">SOON</span>
         </RouterLink>
       </nav>
     </div>

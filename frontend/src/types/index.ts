@@ -30,10 +30,12 @@ export interface AuditRun {
   status: 'pending' | 'running' | 'done' | 'failed';
   error_message: string | null;
   created_at: string;
+  url?: { id: string; label: string; url: string };
 }
 
 export interface CreateUrlPayload {
   label: string;
   url: string;
   check_interval_minutes: number;
+  is_active?: boolean;
 }

@@ -4,10 +4,10 @@ import (
 	"errors"
 	"testing"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/database"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
-	"github.com/yourhandle/seo-checker/internal/database"
-	"github.com/yourhandle/seo-checker/internal/models"
 )
 
 func TestIsUniqueViolation(t *testing.T) {

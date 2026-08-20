@@ -4,13 +4,14 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strconv"
 	"sync"
 	"time"
 
-	"github.com/yourhandle/seo-checker/internal/auditpipeline"
-	"github.com/yourhandle/seo-checker/internal/database"
-	"github.com/yourhandle/seo-checker/internal/models"
-	"github.com/yourhandle/seo-checker/internal/repository"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/auditpipeline"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/database"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/repository"
 	"gorm.io/gorm"
 )
 
@@ -118,14 +119,23 @@ const pruneCheckInterval = 24 * time.Hour
 // pruneIfDue drops raw_json on audit runs older than retentionDays. It runs at
 // most once per day to keep the database size bounded without hammering the DB.
 func (s *Scheduler) pruneIfDue(now time.Time) {
-	if s.retentionDays <= 0 {
-		return
-	}
 	if !s.lastPrune.IsZero() && now.Sub(s.lastPrune) < pruneCheckInterval {
 		return
 	}
+
+	days := s.retentionDays
+	var setting models.Setting
+	if err := s.db.First(&setting, "key = ?", "retention_days").Error; err == nil {
+		if val, parseErr := strconv.Atoi(setting.Value); parseErr == nil {
+			days = val
+		}
+	}
+
+	if days <= 0 {
+		return
+	}
 	s.lastPrune = now
-	cutoff := now.Add(-time.Duration(s.retentionDays) * 24 * time.Hour)
+	cutoff := now.Add(-time.Duration(days) * 24 * time.Hour)
 	n, err := database.PruneOldRawJSON(s.db, cutoff)
 	if err != nil {
 		log.Printf("scheduler: prune old raw json: %v", err)

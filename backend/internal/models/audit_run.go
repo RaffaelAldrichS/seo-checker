@@ -28,4 +28,6 @@ type AuditRun struct {
 	Status             string         `gorm:"size:20;not null;default:'pending'" json:"status"`  // "pending" | "running" | "done" | "failed"
 	ErrorMessage       *string        `json:"error_message"`
 	CreatedAt          time.Time      `json:"created_at"`
+
+	URL *URL `gorm:"foreignKey:URLID" json:"url,omitempty"`
 }

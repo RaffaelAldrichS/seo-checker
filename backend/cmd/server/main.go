@@ -11,15 +11,15 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/auditpipeline"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/config"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/database"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/handlers"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/repository"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/scheduler"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/services"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
-	"github.com/yourhandle/seo-checker/internal/auditpipeline"
-	"github.com/yourhandle/seo-checker/internal/config"
-	"github.com/yourhandle/seo-checker/internal/database"
-	"github.com/yourhandle/seo-checker/internal/handlers"
-	"github.com/yourhandle/seo-checker/internal/repository"
-	"github.com/yourhandle/seo-checker/internal/scheduler"
-	"github.com/yourhandle/seo-checker/internal/services"
 )
 
 func main() {
@@ -68,9 +68,10 @@ func main() {
 	// Setup Repositories
 	urlRepo := repository.NewURLRepository(db)
 	auditRepo := repository.NewAuditRepository(db)
+	settingRepo := repository.NewSettingRepository(db)
 
 	// Setup Services
-	psiService := services.NewPSIService(cfg.PSIAPIKey)
+	psiService := services.NewPSIService(cfg.PSIAPIKey, settingRepo)
 
 	// Recover audit runs left half-finished by a previous process (crash or
 	// deploy). Without this the scheduler skips URLs that have a stale
@@ -88,8 +89,9 @@ func main() {
 	go auditPipeline.Run(ctx)
 
 	// Setup Handlers
-	urlHandler := handlers.NewURLHandler(urlRepo)
+	urlHandler := handlers.NewURLHandler(urlRepo, settingRepo)
 	auditHandler := handlers.NewAuditHandler(auditRepo, auditPipeline)
+	settingsHandler := handlers.NewSettingsHandler(settingRepo, cfg)
 
 	// Setup Router
 	router := gin.Default()
@@ -141,6 +143,10 @@ func main() {
 		api.POST("/urls/:id/audits", handlers.RateLimit(6, 60), auditHandler.TriggerAudit)
 		api.GET("/urls/:id/audits", auditHandler.GetAuditHistory)
 		api.GET("/audits/:id", auditHandler.GetAuditDetail)
+		api.GET("/audits", auditHandler.GetGlobalAuditHistory)
+
+		api.GET("/settings", settingsHandler.Get)
+		api.PUT("/settings", settingsHandler.Update)
 	}
 
 	srv := &http.Server{

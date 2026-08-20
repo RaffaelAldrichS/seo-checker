@@ -5,11 +5,11 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/auditpipeline"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/repository"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/yourhandle/seo-checker/internal/auditpipeline"
-	"github.com/yourhandle/seo-checker/internal/models"
-	"github.com/yourhandle/seo-checker/internal/repository"
 	"gorm.io/gorm"
 )
 
@@ -116,6 +116,21 @@ func (h *AuditHandler) GetAuditHistory(c *gin.Context) {
 	c.Header("X-Pagination-Offset", strconv.Itoa(offset))
 
 	runs, err := h.auditRepo.GetHistoryByURLID(urlID, limit, offset)
+	if err != nil {
+		SendDBError(c, err)
+		return
+	}
+
+	c.Header("X-Pagination-Count", strconv.Itoa(len(runs)))
+	c.JSON(http.StatusOK, runs)
+}
+
+func (h *AuditHandler) GetGlobalAuditHistory(c *gin.Context) {
+	limit, offset := parseHistoryPagination(c)
+	c.Header("X-Pagination-Limit", strconv.Itoa(limit))
+	c.Header("X-Pagination-Offset", strconv.Itoa(offset))
+
+	runs, err := h.auditRepo.GetGlobalHistory(limit, offset)
 	if err != nil {
 		SendDBError(c, err)
 		return

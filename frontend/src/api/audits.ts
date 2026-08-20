@@ -7,6 +7,14 @@ export const auditApi = {
     return data;
   },
 
+  async getGlobalAudits(limit?: number, offset?: number): Promise<AuditRun[]> {
+    const params = new URLSearchParams();
+    if (limit) params.append('limit', limit.toString());
+    if (offset) params.append('offset', offset.toString());
+    const { data } = await apiClient.get<AuditRun[]>(`/audits?${params.toString()}`);
+    return data;
+  },
+
   // light=true skips the multi-MB raw_json payload; used by status polling.
   // The full run (with raw_json) is fetched once with light=false.
   async getAudit(id: string, light = false): Promise<AuditRun> {

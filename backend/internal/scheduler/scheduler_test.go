@@ -6,12 +6,12 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/auditpipeline"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/database"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/repository"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/scheduler"
 	"github.com/google/uuid"
-	"github.com/yourhandle/seo-checker/internal/auditpipeline"
-	"github.com/yourhandle/seo-checker/internal/database"
-	"github.com/yourhandle/seo-checker/internal/models"
-	"github.com/yourhandle/seo-checker/internal/repository"
-	"github.com/yourhandle/seo-checker/internal/scheduler"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )

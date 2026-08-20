@@ -205,7 +205,7 @@ func TestPSI_CheckAPI(t *testing.T) {
 func newPSIServiceWithTarget(t *testing.T, targetURL string) PSIService {
 	t.Helper()
 
-	svc := NewPSIService("fake-key")
+	svc := NewPSIService("fake-key", nil)
 	impl := svc.(*psiServiceImpl)
 
 	oldTransport := impl.httpClient.Transport

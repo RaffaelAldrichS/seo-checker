@@ -6,8 +6,8 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/yourhandle/seo-checker/internal/models"
-	"github.com/yourhandle/seo-checker/internal/services"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/services"
 )
 
 // runJob executes a single queued audit run. A panic in one job must not kill

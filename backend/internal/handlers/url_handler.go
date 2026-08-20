@@ -3,21 +3,23 @@ package handlers
 import (
 	"net/http"
 	"net/url"
+	"strconv"
 	"time"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/repository"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/yourhandle/seo-checker/internal/models"
-	"github.com/yourhandle/seo-checker/internal/repository"
 	"gorm.io/gorm"
 )
 
 type URLHandler struct {
-	repo repository.URLRepository
+	repo        repository.URLRepository
+	settingRepo repository.SettingRepository
 }
 
-func NewURLHandler(repo repository.URLRepository) *URLHandler {
-	return &URLHandler{repo: repo}
+func NewURLHandler(repo repository.URLRepository, settingRepo repository.SettingRepository) *URLHandler {
+	return &URLHandler{repo: repo, settingRepo: settingRepo}
 }
 
 type CreateURLRequest struct {
@@ -47,7 +49,14 @@ func (h *URLHandler) Create(c *gin.Context) {
 
 	interval := req.CheckIntervalMinutes
 	if interval <= 0 {
-		interval = 1440
+		interval = 1440 // fallback default
+		if h.settingRepo != nil {
+			if setting, err := h.settingRepo.Get("default_check_interval"); err == nil && setting.Value != "" {
+				if val, parseErr := strconv.Atoi(setting.Value); parseErr == nil && val > 0 {
+					interval = val
+				}
+			}
+		}
 	}
 
 	newURL := models.URL{

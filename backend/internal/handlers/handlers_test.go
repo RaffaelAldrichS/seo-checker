@@ -12,13 +12,13 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/auditpipeline"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/database"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/handlers"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/repository"
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/yourhandle/seo-checker/internal/auditpipeline"
-	"github.com/yourhandle/seo-checker/internal/database"
-	"github.com/yourhandle/seo-checker/internal/handlers"
-	"github.com/yourhandle/seo-checker/internal/models"
-	"github.com/yourhandle/seo-checker/internal/repository"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
@@ -67,7 +67,7 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, func()) {
 	auditRepo := repository.NewAuditRepository(db)
 	pipe := auditpipeline.New(urlRepo, auditRepo, &mockPSIService{}, 2)
 
-	urlHandler := handlers.NewURLHandler(urlRepo)
+	urlHandler := handlers.NewURLHandler(urlRepo, nil)
 	auditHandler := handlers.NewAuditHandler(auditRepo, pipe)
 
 	api := router.Group("/api/v1")
@@ -382,7 +382,7 @@ func TestDBErrorsDoNotLeakInternalDetails(t *testing.T) {
 	router := gin.Default()
 	urlRepo := repository.NewURLRepository(db)
 	auditRepo := repository.NewAuditRepository(db)
-	urlHandler := handlers.NewURLHandler(urlRepo)
+	urlHandler := handlers.NewURLHandler(urlRepo, nil)
 	auditHandler := handlers.NewAuditHandler(auditRepo, auditpipeline.New(urlRepo, auditRepo, &mockPSIService{}, 2))
 	router.POST("/api/v1/urls", urlHandler.Create)
 	router.GET("/api/v1/urls", urlHandler.List)

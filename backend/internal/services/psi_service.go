@@ -10,7 +10,8 @@ import (
 	"net/url"
 	"time"
 
-	"github.com/yourhandle/seo-checker/internal/models"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/repository"
 	"gorm.io/datatypes"
 )
 
@@ -24,11 +25,12 @@ type PSIService interface {
 
 type psiServiceImpl struct {
 	apiKey     string
+	settingRepo repository.SettingRepository
 	httpClient *http.Client
 }
 
 // NewPSIService creates a new PSI service instance.
-func NewPSIService(apiKey string) PSIService {
+func NewPSIService(apiKey string, settingRepo repository.SettingRepository) PSIService {
 	// Standard: Configure custom Transport with proper connection pooling settings.
 	tr := &http.Transport{
 		MaxIdleConns:        10,
@@ -37,12 +39,22 @@ func NewPSIService(apiKey string) PSIService {
 	}
 
 	return &psiServiceImpl{
-		apiKey: apiKey,
+		apiKey:      apiKey,
+		settingRepo: settingRepo,
 		httpClient: &http.Client{
 			Transport: tr,
 			Timeout:   60 * time.Second,
 		},
 	}
+}
+
+func (s *psiServiceImpl) getAPIKey() string {
+	if s.settingRepo != nil {
+		if setting, err := s.settingRepo.Get("psi_api_key"); err == nil && setting.Value != "" {
+			return setting.Value
+		}
+	}
+	return s.apiKey
 }
 
 func (s *psiServiceImpl) RunAudit(ctx context.Context, targetURL string, strategy string) (*models.AuditRun, error) {
@@ -54,8 +66,9 @@ func (s *psiServiceImpl) RunAudit(ctx context.Context, targetURL string, strateg
 	escapedURL := url.QueryEscape(targetURL)
 	apiURL := fmt.Sprintf("https://www.googleapis.com/pagespeedonline/v5/runPagespeed?url=%s&strategy=%s&category=performance&category=accessibility&category=best-practices&category=seo", escapedURL, strategy)
 
-	if s.apiKey != "" {
-		apiURL += fmt.Sprintf("&key=%s", s.apiKey)
+	apiKey := s.getAPIKey()
+	if apiKey != "" {
+		apiURL += fmt.Sprintf("&key=%s", apiKey)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
@@ -136,8 +149,9 @@ func (s *psiServiceImpl) CheckAPI(ctx context.Context) error {
 	// A request without a `url` param is guaranteed to fail with a 400; this is
 	// a lightweight way to check API reachability and key validity.
 	apiURL := "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
-	if s.apiKey != "" {
-		apiURL += fmt.Sprintf("?key=%s", s.apiKey)
+	apiKey := s.getAPIKey()
+	if apiKey != "" {
+		apiURL += fmt.Sprintf("?key=%s", apiKey)
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)

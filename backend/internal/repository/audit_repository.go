@@ -1,8 +1,8 @@
 package repository
 
 import (
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
 	"github.com/google/uuid"
-	"github.com/yourhandle/seo-checker/internal/models"
 	"gorm.io/gorm"
 )
 
@@ -11,6 +11,7 @@ type AuditRepository interface {
 	CreateBatch(auditRuns []models.AuditRun) error
 	CountInflightByURLID(urlID uuid.UUID) (int64, error)
 	GetHistoryByURLID(urlID uuid.UUID, limit, offset int) ([]models.AuditRun, error)
+	GetGlobalHistory(limit, offset int) ([]models.AuditRun, error)
 	GetDetailByID(id uuid.UUID, light bool) (*models.AuditRun, error)
 	ListActive() ([]models.AuditRun, error)
 	UpdateStatus(id uuid.UUID, status string) error
@@ -50,6 +51,17 @@ func (r *auditRepository) GetHistoryByURLID(urlID uuid.UUID, limit, offset int) 
 	var runs []models.AuditRun
 	err := r.db.Select("id, url_id, strategy, triggered_at, performance_score, accessibility_score, best_practices_score, seo_score, lcp, cls, tbt, inp, ttfb, fcp, source, status, error_message, created_at").
 		Where("url_id = ?", urlID).
+		Order("triggered_at desc").
+		Limit(limit).
+		Offset(offset).
+		Find(&runs).Error
+	return runs, err
+}
+
+func (r *auditRepository) GetGlobalHistory(limit, offset int) ([]models.AuditRun, error) {
+	var runs []models.AuditRun
+	err := r.db.Preload("URL").
+		Select("id, url_id, strategy, triggered_at, performance_score, accessibility_score, best_practices_score, seo_score, lcp, cls, tbt, inp, ttfb, fcp, source, status, error_message, created_at").
 		Order("triggered_at desc").
 		Limit(limit).
 		Offset(offset).

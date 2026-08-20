@@ -29,6 +29,21 @@ const router = createRouter({
       name: 'audit-detail',
       component: () => import('../pages/AuditDetailPage.vue'),
     },
+    {
+      path: '/monitors',
+      name: 'monitors',
+      component: () => import('../pages/MonitorsPage.vue'),
+    },
+    {
+      path: '/activity',
+      name: 'activity',
+      component: () => import('../pages/ActivityPage.vue'),
+    },
+    {
+      path: '/settings',
+      name: 'settings',
+      component: () => import('../pages/SettingsPage.vue'),
+    },
   ],
 });
 

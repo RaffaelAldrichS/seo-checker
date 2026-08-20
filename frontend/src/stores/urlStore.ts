@@ -65,6 +65,20 @@ export const useUrlStore = defineStore('url', () => {
     }
   }
 
+  async function updateUrl(id: string, payload: Partial<CreateUrlPayload>) {
+    error.value = null;
+    try {
+      const updated = await urlApi.updateUrl(id, payload);
+      const idx = urls.value.findIndex(u => u.id === id);
+      if (idx !== -1) urls.value[idx] = updated;
+      if (currentUrl.value?.id === id) currentUrl.value = updated;
+      return updated;
+    } catch (err: any) {
+      error.value = err.response?.data?.error || 'Failed to update URL';
+      throw err;
+    }
+  }
+
   return {
     urls,
     currentUrl,
@@ -73,6 +87,7 @@ export const useUrlStore = defineStore('url', () => {
     fetchUrls,
     fetchUrl,
     createUrl,
-    deleteUrl
+    deleteUrl,
+    updateUrl
   };
 });

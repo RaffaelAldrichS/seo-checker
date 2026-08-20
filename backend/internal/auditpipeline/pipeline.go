@@ -7,11 +7,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/database"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/repository"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/services"
 	"github.com/google/uuid"
-	"github.com/yourhandle/seo-checker/internal/database"
-	"github.com/yourhandle/seo-checker/internal/models"
-	"github.com/yourhandle/seo-checker/internal/repository"
-	"github.com/yourhandle/seo-checker/internal/services"
 	"gorm.io/gorm"
 )
 

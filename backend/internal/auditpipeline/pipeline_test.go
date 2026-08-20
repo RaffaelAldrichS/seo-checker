@@ -9,11 +9,11 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/database"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/repository"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/services"
 	"github.com/google/uuid"
-	"github.com/yourhandle/seo-checker/internal/database"
-	"github.com/yourhandle/seo-checker/internal/models"
-	"github.com/yourhandle/seo-checker/internal/repository"
-	"github.com/yourhandle/seo-checker/internal/services"
 	"gorm.io/gorm"
 )
 
@@ -33,6 +33,9 @@ func (m *mockAuditRepository) CreateBatch(auditRuns []models.AuditRun) error {
 }
 func (m *mockAuditRepository) CountInflightByURLID(urlID uuid.UUID) (int64, error) { return 0, nil }
 func (m *mockAuditRepository) GetHistoryByURLID(urlID uuid.UUID, limit, offset int) ([]models.AuditRun, error) {
+	return nil, nil
+}
+func (m *mockAuditRepository) GetGlobalHistory(limit, offset int) ([]models.AuditRun, error) {
 	return nil, nil
 }
 func (m *mockAuditRepository) GetDetailByID(id uuid.UUID, light bool) (*models.AuditRun, error) {

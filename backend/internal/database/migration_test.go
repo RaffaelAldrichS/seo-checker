@@ -7,7 +7,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/yourhandle/seo-checker/internal/database"
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/database"
 	"gorm.io/gorm"
 )
 

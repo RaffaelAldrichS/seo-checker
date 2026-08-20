@@ -5,8 +5,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/handlers"
 	"github.com/gin-gonic/gin"
-	"github.com/yourhandle/seo-checker/internal/handlers"
 )
 
 func setupMiddlewareRouter(origins string) *gin.Engine {

@@ -3,8 +3,8 @@ package database
 import (
 	"time"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
 	"github.com/google/uuid"
-	"github.com/yourhandle/seo-checker/internal/models"
 	"gorm.io/gorm"
 )
 

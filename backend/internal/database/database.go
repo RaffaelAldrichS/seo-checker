@@ -8,10 +8,10 @@ import (
 
 	"os"
 
+	"github.com/RaffaelAldrichS/baseline-seo-checker/internal/models"
 	migrate "github.com/golang-migrate/migrate/v4"
 	migrationpgx "github.com/golang-migrate/migrate/v4/database/pgx/v5"
 	"github.com/golang-migrate/migrate/v4/source/iofs"
-	"github.com/yourhandle/seo-checker/internal/models"
 	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
