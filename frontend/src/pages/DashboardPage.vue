@@ -241,7 +241,7 @@ const historySeries = computed(() =>
                 :key="opt.value"
                 type="button"
                 @click="activeRange = opt.value"
-                class="px-3 py-1.5 rounded-full text-xs font-mono border transition-colors duration-(--duration-fast)"
+                class="px-3 py-1.5 rounded-full text-xs font-mono border transition-colors duration-(--duration-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
                 :class="activeRange === opt.value
                   ? 'bg-surface-elevated border-brand text-brand'
                   : 'border-border-structural text-text-muted hover:text-text-primary'"

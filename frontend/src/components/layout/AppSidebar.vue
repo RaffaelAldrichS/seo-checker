@@ -44,7 +44,7 @@ const mobileNav = computed(() => navItems.filter((item) => item.path !== '#'));
           :key="item.name"
           :to="item.path === '#' ? '' : item.path"
           :class="[
-            'relative flex items-center gap-3 px-3 py-2 rounded-control text-sm transition duration-(--duration-fast)',
+            'relative flex items-center gap-3 px-3 py-2 rounded-control text-sm transition duration-(--duration-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50 focus-visible:ring-offset-1 focus-visible:ring-offset-canvas',
             i === activeNav
               ? 'bg-surface-secondary text-brand font-medium'
               : item.path === '#'
@@ -107,7 +107,7 @@ const mobileNav = computed(() => navItems.filter((item) => item.path !== '#'));
         v-for="item in mobileNav"
         :key="item.name"
         :to="item.path"
-        class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-control text-xs font-mono"
+        class="flex items-center gap-1.5 px-2.5 py-1.5 rounded-control text-xs font-mono focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
         :class="route.path === item.path ? 'text-brand bg-surface-secondary' : 'text-text-secondary hover:text-text-primary'"
       >
         <component :is="item.icon" class="w-3.5 h-3.5" />

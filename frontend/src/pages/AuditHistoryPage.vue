@@ -68,7 +68,7 @@ const avgPerformance = computed(() => {
             v-for="opt in RANGE_OPTIONS"
             :key="opt.value"
             @click="range = opt.value"
-            class="px-3 py-1.5 rounded-full text-xs font-mono border transition-colors"
+            class="px-3 py-1.5 rounded-full text-xs font-mono border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
             :class="range === opt.value
               ? 'bg-surface-elevated border-brand text-brand'
               : 'border-border-structural text-text-muted hover:text-text-primary'"

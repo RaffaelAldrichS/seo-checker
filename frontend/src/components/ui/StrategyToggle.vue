@@ -19,7 +19,7 @@ const OPTIONS: { value: DeviceStrategy; label: string }[] = [
       :key="opt.value"
       role="tab"
       :aria-selected="modelValue === opt.value"
-      class="flex items-center gap-1.5 px-3 py-1.5 rounded-control text-xs font-mono transition-colors duration-(--duration-fast)"
+      class="flex items-center gap-1.5 px-3 py-1.5 rounded-control text-xs font-mono transition-colors duration-(--duration-fast) focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand/50"
       :class="modelValue === opt.value
         ? 'bg-surface-elevated border border-brand text-brand'
         : 'border border-transparent text-text-muted hover:text-text-primary'"
