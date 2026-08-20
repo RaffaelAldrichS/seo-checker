@@ -1,7 +1,6 @@
 package handlers
 
 import (
-	"context"
 	"errors"
 	"net/http"
 	"strconv"
@@ -37,7 +36,7 @@ func (h *AuditHandler) TriggerAudit(c *gin.Context) {
 	var accepted []models.AuditRun
 	var anyInProgress, anyQueueFull bool
 
-	for _, strategy := range h.pipe.Strategies() {
+	for _, strategy := range auditpipeline.Strategies() {
 		run, err := h.pipe.Submit(c.Request.Context(), urlID, strategy, auditpipeline.SourceManual)
 		switch {
 		case err == nil:
@@ -150,8 +149,3 @@ func (h *AuditHandler) GetAuditDetail(c *gin.Context) {
 
 	c.JSON(http.StatusOK, run)
 }
-
-// Suppress the unused import lint errors for context + errors + uuid + http
-// which are now only used inside TriggerAudit above but still required.
-var _ = context.Background
-var _ = errors.Is

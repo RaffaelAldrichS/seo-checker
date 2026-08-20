@@ -13,6 +13,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
+	"github.com/yourhandle/seo-checker/internal/auditpipeline"
 	"github.com/yourhandle/seo-checker/internal/config"
 	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/handlers"
@@ -78,17 +79,17 @@ func main() {
 		log.Fatalf("Failed to recover stale audit runs: %v", err)
 	}
 
-	// Setup channels for Job Queue
-	jobChan := make(chan handlers.AuditJob, 50)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	// Start Job Worker
-	go handlers.StartAuditWorker(ctx, auditRepo, urlRepo, psiService, jobChan, cfg.WorkerConcurrency)
+	// Audit execution pipeline: owns the job queue, worker pool, retries and
+	// run persistence. Handlers and scheduler only submit runs to it.
+	auditPipeline := auditpipeline.New(urlRepo, auditRepo, psiService, cfg.WorkerConcurrency)
+	go auditPipeline.Run(ctx)
 
 	// Setup Handlers
 	urlHandler := handlers.NewURLHandler(urlRepo)
-	auditHandler := handlers.NewAuditHandler(auditRepo, urlRepo, psiService, jobChan)
+	auditHandler := handlers.NewAuditHandler(auditRepo, auditPipeline)
 
 	// Setup Router
 	router := gin.Default()
@@ -148,8 +149,8 @@ func main() {
 	}
 
 	// Setup Job Scheduler
-	// The scheduler finds due URLs and enqueues them into jobChan
-	appScheduler := scheduler.New(urlRepo, auditRepo, db, jobChan, 1*time.Minute)
+	// The scheduler finds due URLs and submits them to the audit pipeline
+	appScheduler := scheduler.New(urlRepo, db, auditPipeline, 1*time.Minute)
 	appScheduler.SetRetentionDays(cfg.RetentionDays)
 	appScheduler.Start()
 	slog.Info("scheduler started", "tick_interval", "1m", "retention_days", cfg.RetentionDays)
