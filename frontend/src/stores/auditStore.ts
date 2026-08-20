@@ -42,10 +42,10 @@ export const useAuditStore = defineStore('audit', () => {
   async function triggerAudit(urlId: string) {
     error.value = null;
     try {
-      const audit = await auditApi.triggerAudit(urlId);
+      const newAudits = await auditApi.triggerAudit(urlId);
       // Prepend to list if we are on the detail page viewing this list
-      audits.value = [audit, ...audits.value];
-      return audit;
+      audits.value = [...newAudits, ...audits.value];
+      return newAudits;
     } catch (err: any) {
       error.value = err.response?.data?.error || 'Failed to trigger audit';
       throw err;

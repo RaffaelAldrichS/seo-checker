@@ -14,8 +14,8 @@ export const auditApi = {
     return data;
   },
 
-  async triggerAudit(urlId: string): Promise<AuditRun> {
-    const { data } = await apiClient.post<AuditRun>(`/urls/${urlId}/audits`);
+  async triggerAudit(urlId: string): Promise<AuditRun[]> {
+    const { data } = await apiClient.post<AuditRun[]>(`/urls/${urlId}/audits`);
     return data;
   }
 };

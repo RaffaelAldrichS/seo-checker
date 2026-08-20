@@ -13,6 +13,7 @@ export interface MonitorUrl {
 export interface AuditRun {
   id: string;
   url_id: string;
+  strategy: 'mobile' | 'desktop';
   triggered_at: string;
   performance_score: number | null;
   accessibility_score: number | null;
