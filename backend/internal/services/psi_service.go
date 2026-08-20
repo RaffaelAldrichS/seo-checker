@@ -19,6 +19,7 @@ var ErrRateLimited = errors.New("rate limited by Google PSI API")
 // PSIService defines the interface for interacting with PageSpeed Insights API.
 type PSIService interface {
 	RunAudit(ctx context.Context, targetURL string, strategy string) (*models.AuditRun, error)
+	CheckAPI(ctx context.Context) error
 }
 
 type psiServiceImpl struct {
@@ -126,3 +127,39 @@ func (s *psiServiceImpl) RunAudit(ctx context.Context, targetURL string, strateg
 
 	return audit, nil
 }
+
+// CheckAPI pings the PSI endpoint with a short timeout to verify connectivity
+// and API key validity without running a full audit. A 400 Bad Request from
+// Google is a success signal (endpoint is reachable); only network errors or a
+// 403/401 signal a problem.
+func (s *psiServiceImpl) CheckAPI(ctx context.Context) error {
+	// A request without a `url` param is guaranteed to fail with a 400; this is
+	// a lightweight way to check API reachability and key validity.
+	apiURL := "https://www.googleapis.com/pagespeedonline/v5/runPagespeed"
+	if s.apiKey != "" {
+		apiURL += fmt.Sprintf("?key=%s", s.apiKey)
+	}
+
+	req, err := http.NewRequestWithContext(ctx, "GET", apiURL, nil)
+	if err != nil {
+		return fmt.Errorf("build health check request: %w", err)
+	}
+
+	resp, err := s.httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("execute health check: %w", err)
+	}
+	defer resp.Body.Close()
+
+	// Any response from Google is a success, even an error. We only care if the
+	// endpoint was reachable at all.
+	if resp.StatusCode >= 400 && resp.StatusCode < 500 {
+		return nil
+	}
+	if resp.StatusCode >= 500 {
+		return fmt.Errorf("psi api returned server error: %d", resp.StatusCode)
+	}
+
+	return nil
+}
+

@@ -157,6 +157,50 @@ func TestPSI_RunAudit(t *testing.T) {
 	})
 }
 
+func TestPSI_CheckAPI(t *testing.T) {
+	t.Run("success 400", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusBadRequest)
+		}))
+		defer server.Close()
+
+		svc := newPSIServiceWithTarget(t, server.URL)
+		err := svc.CheckAPI(context.Background())
+		if err != nil {
+			t.Fatalf("expected nil error on 400 response, got %v", err)
+		}
+	})
+
+	t.Run("error 500", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.WriteHeader(http.StatusInternalServerError)
+		}))
+		defer server.Close()
+
+		svc := newPSIServiceWithTarget(t, server.URL)
+		err := svc.CheckAPI(context.Background())
+		if err == nil {
+			t.Fatal("expected error on 500 response, got nil")
+		}
+	})
+
+	t.Run("timeout", func(t *testing.T) {
+		server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			time.Sleep(100 * time.Millisecond)
+		}))
+		defer server.Close()
+
+		svc := newPSIServiceWithTarget(t, server.URL)
+		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Millisecond)
+		defer cancel()
+		
+		err := svc.CheckAPI(ctx)
+		if err == nil {
+			t.Fatal("expected timeout error")
+		}
+	})
+}
+
 // newPSIServiceWithTarget builds a PSI service whose HTTP client routes to the given mock server URL.
 func newPSIServiceWithTarget(t *testing.T, targetURL string) PSIService {
 	t.Helper()
