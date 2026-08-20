@@ -6,6 +6,7 @@ import { useAuditStore } from '../stores/auditStore';
 import ScoreDisplay from '../components/score/ScoreDisplay.vue';
 import AuditProgress from '../components/audit/AuditProgress.vue';
 import CoreWebVitalsChart, { type CvwMetrics } from '../components/chart/CoreWebVitalsChart.vue';
+import OpportunityExplorer from '../components/audit/OpportunityExplorer.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import { PhArrowLeft, PhCode } from '@phosphor-icons/vue';
 
@@ -35,6 +36,7 @@ watch(audit, (a) => {
 const isRunning = computed(() => audit.value?.status === 'pending' || audit.value?.status === 'running');
 
 const headerId = computed(() => (audit.value ? audit.value.id.slice(0, 4).toUpperCase() : '····'));
+const headerStrategy = computed(() => (audit.value ? (audit.value.strategy === 'desktop' ? 'DESKTOP' : 'MOBILE') : ''));
 const headerDate = computed(() =>
   audit.value ? format(new Date(audit.value.triggered_at), 'dd MMM yyyy · HH:mm:ss').toUpperCase() : '',
 );
@@ -52,9 +54,11 @@ const hasRawJson = computed(() => Boolean(audit.value?.raw_json));
 
 const handleRetry = async () => {
   if (!audit.value) return;
+  const strategy = audit.value.strategy ?? 'mobile';
   try {
     const next = await auditStore.triggerAudit(audit.value.url_id);
-    router.replace(`/audits/${next.id}`);
+    const retried = next.find((r) => r.strategy === strategy) ?? next[0];
+    if (retried) router.replace(`/audits/${retried.id}`);
   } catch (e) {
     console.error(e);
   }
@@ -72,7 +76,7 @@ const handleRetry = async () => {
 
       <div class="border-b border-border-structural pb-8">
         <h1 class="text-2xl md:text-3xl font-mono font-medium text-text-primary tracking-tight">
-          AUDIT #{{ headerId }}<span v-if="headerDate"> · {{ headerDate }}</span>
+          AUDIT #{{ headerId }} <span class="inline-block align-middle text-xs border border-border-structural rounded px-2 py-0.5 text-text-muted font-mono ml-2">{{ headerStrategy }}</span><span v-if="headerDate"> · {{ headerDate }}</span>
         </h1>
       </div>
     </header>
@@ -121,6 +125,11 @@ const handleRetry = async () => {
       <section>
         <h2 class="text-xs font-mono font-medium text-text-secondary uppercase tracking-wider mb-6">Core Web Vitals</h2>
         <CoreWebVitalsChart :metrics="cwvMetrics" />
+      </section>
+
+      <!-- Opportunities -->
+      <section v-if="hasRawJson">
+        <OpportunityExplorer :raw-json="audit.raw_json" />
       </section>
 
       <!-- Raw JSON (progressive disclosure) -->

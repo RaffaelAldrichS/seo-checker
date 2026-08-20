@@ -6,7 +6,8 @@ import { useAuditStore } from '../stores/auditStore';
 import BaseButton from '../components/ui/BaseButton.vue';
 import BaseBadge from '../components/ui/BaseBadge.vue';
 import { PhClock, PhPlus, PhChartLine } from '@phosphor-icons/vue';
-import { formatDistanceToNow } from 'date-fns';
+import { formatScore, formatRelative } from '../utils/format';
+import { scoreStatus } from '../utils/score';
 
 const router = useRouter();
 const urlStore = useUrlStore();
@@ -22,27 +23,27 @@ onUnmounted(() => {
   auditStore.stopAllPolling();
 });
 
+const runningUrlIds = ref(new Set<string>());
+
 const handleCheckNow = async (urlId: string) => {
+  runningUrlIds.value.add(urlId);
   try {
-    const audit = await auditStore.triggerAudit(urlId);
+    const audits = await auditStore.triggerAudit(urlId);
     triggerError.value = '';
-    auditStore.startPolling(audit.id, () => {
-      urlStore.fetchUrls(); // Refresh list to get updated last_audit_at
+    let completedCount = 0;
+    audits.forEach((audit) => {
+      auditStore.startPolling(audit.id, () => {
+        completedCount++;
+        if (completedCount === audits.length) {
+          urlStore.fetchUrls();
+          runningUrlIds.value.delete(urlId);
+        }
+      });
     });
   } catch (err: any) {
-    // Backend already returns a clear reason (409 concurrent run, 429 rate
-    // limit, 503 queue full); network/timeout failures use a fallback. Never
-    // fail silently — the button must not look like it did nothing.
+    runningUrlIds.value.delete(urlId);
     triggerError.value = err?.response?.data?.error || 'Failed to trigger audit';
   }
-};
-
-const getHealthStatus = (score: number | null) => {
-  if (score === null) return 'PENDING';
-  if (score >= 90) return 'GOOD';
-  if (score >= 70) return 'WATCH';
-  if (score >= 50) return 'NEEDS IMPROVEMENT';
-  return 'POOR';
 };
 
 const aggregateScore = computed(() => {
@@ -100,7 +101,7 @@ const aggregateScore = computed(() => {
         <div class="flex items-end gap-6">
           <div class="text-6xl font-mono text-text-primary leading-none">{{ aggregateScore }}</div>
           <div class="flex flex-col pb-1 gap-1">
-            <BaseBadge :status="getHealthStatus(aggregateScore)" />
+            <BaseBadge :status="scoreStatus(aggregateScore)" />
           </div>
         </div>
       </section>
@@ -134,27 +135,32 @@ const aggregateScore = computed(() => {
                   <div class="text-xs text-text-muted mt-0.5">{{ url.url }}</div>
                 </td>
                 <td class="px-4 py-4">
-                  <BaseBadge :status="getHealthStatus(url.audit_runs?.[0]?.performance_score ?? null)" />
+                  <BaseBadge :status="runningUrlIds.has(url.id) ? 'PENDING' : scoreStatus(url.audit_runs?.[0]?.performance_score ?? null)" />
                 </td>
                 <td class="px-4 py-4">
-                  <span class="font-mono text-text-primary">{{ url.audit_runs?.[0]?.performance_score ?? '—' }}</span>
+                  <span class="font-mono text-text-primary">{{ runningUrlIds.has(url.id) ? '—' : formatScore(url.audit_runs?.[0]?.performance_score ?? null) }}</span>
                 </td>
                 <td class="px-4 py-4">
                   <div class="flex items-center gap-1.5 text-text-secondary text-xs">
                     <PhClock class="w-3.5 h-3.5" />
-                    {{ url.last_audit_at ? formatDistanceToNow(new Date(url.last_audit_at), { addSuffix: true }) : 'Never' }}
+                    {{ runningUrlIds.has(url.id) ? 'Audit running...' : (url.last_audit_at ? formatRelative(url.last_audit_at) : 'Never') }}
                   </div>
                 </td>
                 <td class="px-4 py-4">
                   <span class="inline-flex items-center gap-1.5 text-xs text-text-secondary">
                     <span class="w-1.5 h-1.5 rounded-full" :class="url.is_active ? 'bg-brand' : 'bg-text-muted'"></span>
-                    {{ url.is_active ? 'Active' : 'Inactive' }}
+                    {{ runningUrlIds.has(url.id) ? 'Running' : (url.is_active ? 'Active' : 'Inactive') }}
                   </span>
                 </td>
                 <td class="px-4 py-4 text-right">
                   <div class="flex items-center justify-end gap-2" @click.stop>
-                    <BaseButton variant="secondary" class="!px-3 !py-1.5 !text-xs" @click="handleCheckNow(url.id)">
-                      Check Now
+                    <BaseButton 
+                      variant="secondary" 
+                      class="!px-3 !py-1.5 !text-xs" 
+                      :disabled="runningUrlIds.has(url.id)"
+                      @click="handleCheckNow(url.id)"
+                    >
+                      {{ runningUrlIds.has(url.id) ? 'Auditing...' : 'Check Now' }}
                     </BaseButton>
                     <BaseButton variant="secondary" class="!px-3 !py-1.5 !text-xs" @click="router.push(`/urls/${url.id}/history`)">
                       <PhChartLine class="w-3.5 h-3.5" />

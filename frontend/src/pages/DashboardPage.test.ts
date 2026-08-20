@@ -139,17 +139,21 @@ describe('DashboardPage Check Now feedback', () => {
     wrapper.unmount();
   });
 
-  it('clears a previous error and starts polling on success', async () => {
+  it('clears a previous error and starts polling for both runs on success', async () => {
     triggerAudit.mockRejectedValueOnce(apiError('already pending or running'));
     const wrapper = mount(DashboardPage, { attachTo: document.body });
     await clickCheckNow(wrapper);
     expect(wrapper.text()).toContain('already pending or running');
 
-    triggerAudit.mockResolvedValueOnce({ id: 'audit-1' });
+    triggerAudit.mockResolvedValueOnce([
+      { id: 'audit-1', strategy: 'mobile' },
+      { id: 'audit-2', strategy: 'desktop' },
+    ]);
     await clickCheckNow(wrapper);
 
     expect(wrapper.text()).not.toContain('already pending or running');
     expect(startPolling).toHaveBeenCalledWith('audit-1', expect.any(Function));
+    expect(startPolling).toHaveBeenCalledWith('audit-2', expect.any(Function));
     wrapper.unmount();
   });
 });

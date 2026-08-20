@@ -5,6 +5,7 @@ import { format } from 'date-fns';
 import { useUrlStore } from '../stores/urlStore';
 import { useAuditStore } from '../stores/auditStore';
 import ScoreHistoryChart from '../components/chart/ScoreHistoryChart.vue';
+import StrategyToggle, { type DeviceStrategy } from '../components/ui/StrategyToggle.vue';
 import BaseBadge from '../components/ui/BaseBadge.vue';
 import { RANGE_OPTIONS, type RangeFilter } from '../utils/dateRange';
 import { buildScoreSeries } from '../utils/chartData';
@@ -18,6 +19,7 @@ const auditStore = useAuditStore();
 
 const urlId = computed(() => route.params.urlId as string);
 const range = ref<RangeFilter>('7d');
+const strategy = ref<DeviceStrategy>('mobile');
 
 onMounted(async () => {
   await urlStore.fetchUrl(urlId.value);
@@ -26,14 +28,17 @@ onMounted(async () => {
 
 const currentUrl = computed(() => urlStore.currentUrl);
 const audits = computed(() => auditStore.audits);
-const series = computed(() => buildScoreSeries(audits.value, range.value));
+const filteredAudits = computed(() => audits.value.filter((a) => a.strategy === strategy.value || !a.strategy));
+const series = computed(() => buildScoreSeries(filteredAudits.value, range.value));
+
+const strategyLabel = (value: string) => (value === 'desktop' ? 'DESKTOP' : 'MOBILE');
 
 const statusBadge = (status: string) => (status === 'done' ? 'COMPLETE' : status.toUpperCase());
 
-const totalAudits = computed(() => audits.value.length);
-const doneAudits = computed(() => audits.value.filter((a) => a.status === 'done').length);
+const totalAudits = computed(() => filteredAudits.value.length);
+const doneAudits = computed(() => filteredAudits.value.filter((a) => a.status === 'done').length);
 const avgPerformance = computed(() => {
-  const done = audits.value.filter((a) => a.status === 'done' && a.performance_score !== null);
+  const done = filteredAudits.value.filter((a) => a.status === 'done' && a.performance_score !== null);
   if (!done.length) return null;
   return Math.round(done.reduce((sum, a) => sum + (a.performance_score ?? 0), 0) / done.length);
 });
@@ -59,6 +64,7 @@ const avgPerformance = computed(() => {
         </div>
 
         <div class="flex items-center gap-3">
+          <StrategyToggle v-model="strategy" />
           <button
             v-for="opt in RANGE_OPTIONS"
             :key="opt.value"
@@ -96,6 +102,15 @@ const avgPerformance = computed(() => {
 
     <!-- Content -->
     <template v-else>
+      <!-- Strategy-specific empty state -->
+      <div v-if="!filteredAudits.length" class="flex flex-col items-center justify-center py-20 border border-border-structural border-dashed rounded-xl bg-surface-primary">
+        <PhChartLine class="w-8 h-8 text-text-muted mb-4" />
+        <div class="text-lg font-medium text-text-primary mb-2 tracking-tight">NO {{ strategyLabel(strategy) }} AUDITS</div>
+        <p class="text-text-secondary text-sm max-w-sm text-center mb-6">Run a check from the monitor page to capture {{ strategyLabel(strategy).toLowerCase() }} results.</p>
+        <button @click="router.push(`/urls/${urlId}`)" class="text-sm text-brand hover:underline">Back to Monitor →</button>
+      </div>
+
+      <template v-else>
       <!-- Summary strip -->
       <section class="grid grid-cols-3 gap-6">
         <div class="border border-border-structural rounded-xl bg-surface-primary p-5">
@@ -130,6 +145,7 @@ const avgPerformance = computed(() => {
             <thead>
               <tr class="border-b border-border-structural bg-surface-primary text-xs font-mono text-text-muted uppercase">
                 <th class="px-4 py-3 font-medium">Date</th>
+                <th class="px-4 py-3 font-medium">Device</th>
                 <th class="px-4 py-3 font-medium">Perf</th>
                 <th class="px-4 py-3 font-medium">Acc</th>
                 <th class="px-4 py-3 font-medium">BP</th>
@@ -139,13 +155,16 @@ const avgPerformance = computed(() => {
             </thead>
             <tbody class="divide-y divide-border-subtle">
               <tr
-                v-for="audit in audits"
+                v-for="audit in filteredAudits"
                 :key="audit.id"
                 class="hover:bg-surface-primary/50 transition-colors cursor-pointer"
                 @click="router.push(`/audits/${audit.id}`)"
               >
                 <td class="px-4 py-3 font-mono text-xs text-text-secondary">
                   {{ format(new Date(audit.triggered_at), 'dd MMM yyyy · HH:mm') }}
+                </td>
+                <td class="px-4 py-3 font-mono text-[10px] uppercase tracking-wide text-text-muted">
+                  {{ strategyLabel(audit.strategy) }}
                 </td>
                 <td class="px-4 py-3 font-mono text-text-primary">{{ formatScore(audit.performance_score) }}</td>
                 <td class="px-4 py-3 font-mono text-text-primary">{{ formatScore(audit.accessibility_score) }}</td>
@@ -159,6 +178,7 @@ const avgPerformance = computed(() => {
           </table>
         </div>
       </section>
+      </template>
     </template>
   </div>
 </template>

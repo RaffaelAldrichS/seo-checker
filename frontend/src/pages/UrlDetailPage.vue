@@ -7,7 +7,9 @@ import ScoreDisplay from '../components/score/ScoreDisplay.vue';
 import AuditProgress from '../components/audit/AuditProgress.vue';
 import BaseButton from '../components/ui/BaseButton.vue';
 import BaseBadge from '../components/ui/BaseBadge.vue';
-import { PhArrowLeft, PhClock, PhTrash } from '@phosphor-icons/vue';
+import BaseModal from '../components/ui/BaseModal.vue';
+import { PhArrowLeft, PhClock, PhTrash, PhWarning } from '@phosphor-icons/vue';
+import StrategyToggle, { type DeviceStrategy } from '../components/ui/StrategyToggle.vue';
 import { formatDistanceToNow } from 'date-fns';
 import { formatAuditDate } from '../utils/format';
 
@@ -17,6 +19,7 @@ const urlStore = useUrlStore();
 const auditStore = useAuditStore();
 
 const urlId = computed(() => route.params.id as string);
+const strategy = ref<DeviceStrategy>('mobile');
 
 onMounted(async () => {
   await urlStore.fetchUrl(urlId.value);
@@ -28,7 +31,8 @@ onUnmounted(() => {
 });
 
 const currentUrl = computed(() => urlStore.currentUrl);
-const latestAudit = computed(() => auditStore.audits[0] || null);
+const filteredAudits = computed(() => auditStore.audits.filter((a) => a.strategy === strategy.value || !a.strategy));
+const latestAudit = computed(() => filteredAudits.value[0] || null);
 
 const isRunning = computed(() => {
   return latestAudit.value?.status === 'pending' || latestAudit.value?.status === 'running';
@@ -44,13 +48,21 @@ watch(latestAudit, (newAudit) => {
 }, { immediate: true });
 
 const triggerError = ref('');
+const isDeleteModalOpen = ref(false);
+const isDeleting = ref(false);
 
 const handleCheckNow = async () => {
   try {
-    const audit = await auditStore.triggerAudit(urlId.value);
+    const audits = await auditStore.triggerAudit(urlId.value);
     triggerError.value = '';
-    auditStore.startPolling(audit.id, () => {
-      urlStore.fetchUrl(urlId.value);
+    let completedCount = 0;
+    audits.forEach((audit) => {
+      auditStore.startPolling(audit.id, () => {
+        completedCount++;
+        if (completedCount === audits.length) {
+          urlStore.fetchUrl(urlId.value);
+        }
+      });
     });
   } catch (err: any) {
     // Backend already returns a clear reason (409 concurrent run, 429 rate
@@ -61,13 +73,14 @@ const handleCheckNow = async () => {
 };
 
 const handleDelete = async () => {
-  if (confirm('Are you sure you want to delete this monitor?')) {
-    try {
-      await urlStore.deleteUrl(urlId.value);
-      router.push('/');
-    } catch (e) {
-      console.error(e);
-    }
+  try {
+    isDeleting.value = true;
+    await urlStore.deleteUrl(urlId.value);
+    router.push('/');
+  } catch (e) {
+    console.error(e);
+    isDeleting.value = false;
+    isDeleteModalOpen.value = false;
   }
 };
 
@@ -106,13 +119,14 @@ const formatMs = (ms: number | null): string => {
         </div>
 
         <div class="flex items-center gap-3">
+          <StrategyToggle v-model="strategy" />
           <BaseButton variant="secondary" @click="handleCheckNow" :disabled="isRunning">
             Check Now
           </BaseButton>
           <BaseButton variant="secondary" @click="router.push(`/urls/${urlId}/history`)">
             History
           </BaseButton>
-          <BaseButton variant="danger" @click="handleDelete" class="!px-3">
+          <BaseButton variant="danger" @click="isDeleteModalOpen = true" class="!px-3">
             <PhTrash class="w-4 h-4" />
           </BaseButton>
         </div>
@@ -195,8 +209,34 @@ const formatMs = (ms: number | null): string => {
       </section>
     </template>
     <div v-else class="text-center py-20 border border-border-structural border-dashed rounded-xl bg-surface-primary">
-       <div class="text-text-primary font-medium mb-2">No audits yet</div>
-       <div class="text-sm text-text-secondary">Click Check Now to start your first audit.</div>
+       <div class="text-text-primary font-medium mb-2">No {{ strategy === 'desktop' ? 'Desktop' : 'Mobile' }} audits yet</div>
+       <div class="text-sm text-text-secondary">Click Check Now to start an audit.</div>
     </div>
+
+    <!-- Delete Confirmation Modal -->
+    <BaseModal :show="isDeleteModalOpen" @close="isDeleteModalOpen = false">
+      <template #header>
+        <div class="flex items-center gap-3">
+          <div class="w-10 h-10 rounded-full bg-status-error/10 flex items-center justify-center">
+            <PhWarning class="w-5 h-5 text-status-error" weight="bold" />
+          </div>
+          <h3 class="text-lg font-medium text-text-primary tracking-tight">Delete Monitor</h3>
+        </div>
+      </template>
+
+      <div class="text-sm text-text-secondary leading-relaxed">
+        <p>Are you sure you want to delete <strong class="text-text-primary">{{ currentUrl?.label }}</strong>?</p>
+        <p class="mt-2 text-text-muted">All audit history and performance data for this monitor will be permanently removed. This action cannot be undone.</p>
+      </div>
+
+      <template #footer>
+        <BaseButton variant="secondary" @click="isDeleteModalOpen = false" :disabled="isDeleting">
+          Cancel
+        </BaseButton>
+        <BaseButton variant="danger" @click="handleDelete" :disabled="isDeleting">
+          {{ isDeleting ? 'Deleting...' : 'Delete Monitor' }}
+        </BaseButton>
+      </template>
+    </BaseModal>
   </div>
 </template>
