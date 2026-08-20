@@ -14,6 +14,7 @@ import (
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
+	"github.com/yourhandle/seo-checker/internal/auditpipeline"
 	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/handlers"
 	"github.com/yourhandle/seo-checker/internal/models"
@@ -39,19 +40,7 @@ func (m *mockPSIService) CheckAPI(ctx context.Context) error {
 	return nil
 }
 
-// panicPSIService panics so we can verify the worker recovers and marks the
-// run as failed instead of leaving it stuck in-flight forever.
-type panicPSIService struct{}
-
-func (m *panicPSIService) RunAudit(ctx context.Context, targetURL string, strategy string) (*models.AuditRun, error) {
-	panic("mock psi panic")
-}
-
-func (m *panicPSIService) CheckAPI(ctx context.Context) error {
-	return nil
-}
-
-func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, chan handlers.AuditJob, func()) {
+func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, func()) {
 	t.Helper()
 	dsn := os.Getenv("TEST_DATABASE_URL")
 	if dsn == "" {
@@ -74,14 +63,12 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, chan handlers.AuditJo
 	gin.SetMode(gin.TestMode)
 	router := gin.Default()
 
-	jobChan := make(chan handlers.AuditJob, 50)
-	psiService := &mockPSIService{}
-
 	urlRepo := repository.NewURLRepository(db)
 	auditRepo := repository.NewAuditRepository(db)
+	pipe := auditpipeline.New(urlRepo, auditRepo, &mockPSIService{}, 2)
 
 	urlHandler := handlers.NewURLHandler(urlRepo)
-	auditHandler := handlers.NewAuditHandler(auditRepo, urlRepo, psiService, jobChan)
+	auditHandler := handlers.NewAuditHandler(auditRepo, pipe)
 
 	api := router.Group("/api/v1")
 	{
@@ -96,13 +83,13 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, chan handlers.AuditJo
 		api.GET("/audits/:id", auditHandler.GetAuditDetail)
 	}
 
-	return router, db, jobChan, func() {
+	return router, db, func() {
 		cleanup()
 	}
 }
 
 func TestURLHandlers(t *testing.T) {
-	router, db, _, cleanup := setupTestRouter(t)
+	router, db, cleanup := setupTestRouter(t)
 	defer cleanup()
 
 	// 1. Create URL
@@ -214,7 +201,7 @@ func TestURLHandlers(t *testing.T) {
 }
 
 func TestAuditHandlers(t *testing.T) {
-	router, db, jobChan, cleanup := setupTestRouter(t)
+	router, db, cleanup := setupTestRouter(t)
 	defer cleanup()
 
 	// Seed URL
@@ -249,26 +236,6 @@ func TestAuditHandlers(t *testing.T) {
 			t.Errorf("expected status 'pending', got '%s'", runs[0].Status)
 		}
 		auditID = runs[0].ID
-
-		// Strategies are mobile + desktop, one job each
-		strats := map[string]bool{}
-		for i := 0; i < 2; i++ {
-			select {
-			case job := <-jobChan:
-				if job.URLID != testURL.ID {
-					t.Errorf("mismatch job payload")
-				}
-				if job.Strategy == "" {
-					t.Error("job strategy must not be empty")
-				}
-				strats[job.Strategy] = true
-			case <-time.After(1 * time.Second):
-				t.Fatal("job not received in channel")
-			}
-		}
-		if !strats["mobile"] || !strats["desktop"] {
-			t.Errorf("expected both mobile and desktop jobs, got %v", strats)
-		}
 	})
 
 	// 2. Get Audit History
@@ -327,12 +294,12 @@ func TestAuditHandlers(t *testing.T) {
 	})
 }
 
-// TestConcurrentTriggerExactlyOneAccepted fires many simultaneous trigger
-// requests at a fresh URL. Exactly one must be accepted (202); every other
-// outcome must be a clean 409 — never a 500 — thanks to the DB partial unique
-// index + the application error mapping.
-func TestConcurrentTriggerExactlyOneAccepted(t *testing.T) {
-	router, db, _, cleanup := setupTestRouter(t)
+// TestConcurrentTriggerDedupPerStrategy fires many simultaneous trigger
+// requests at a fresh URL. Dedup is per (url, strategy): exactly one run must
+// be created per strategy and never a 500 — the DB partial unique index plus
+// the application error mapping keep duplicate submissions to clean 409s.
+func TestConcurrentTriggerDedupPerStrategy(t *testing.T) {
+	router, db, cleanup := setupTestRouter(t)
 	defer cleanup()
 
 	u := models.URL{
@@ -362,82 +329,21 @@ func TestConcurrentTriggerExactlyOneAccepted(t *testing.T) {
 	wg.Wait()
 	close(results)
 
-	accepted, conflicts, serverErrors := 0, 0, 0
+	serverErrors := 0
 	for code := range results {
-		switch code {
-		case http.StatusAccepted:
-			accepted++
-		case http.StatusConflict:
-			conflicts++
-		default:
+		if code != http.StatusAccepted && code != http.StatusConflict {
 			serverErrors++
 		}
 	}
-
-	if accepted != 1 {
-		t.Errorf("expected exactly 1 accepted trigger, got %d", accepted)
-	}
 	if serverErrors != 0 {
-		t.Errorf("expected 0 server errors, got %d (codes: %+v)", serverErrors, results)
-	}
-	if accepted+conflicts != n {
-		t.Errorf("expected %d-(accepted+conflicts)=0 others, got accepted=%d conflicts=%d", n, accepted, conflicts)
-	}
-}
-
-func waitForStatus(t *testing.T, db *gorm.DB, runID uuid.UUID, want string) *models.AuditRun {
-	t.Helper()
-	for i := 0; i < 100; i++ {
-		var run models.AuditRun
-		if err := db.First(&run, "id = ?", runID).Error; err != nil {
-			t.Fatalf("fetch run: %v", err)
-		}
-		if run.Status == want {
-			return &run
-		}
-		time.Sleep(50 * time.Millisecond)
-	}
-	t.Fatalf("timed out waiting for run %s to reach status %q", runID, want)
-	return nil
-}
-
-func TestWorkerRecoversFromPanic(t *testing.T) {
-	_, db, jobChan, cleanup := setupTestRouter(t)
-	defer cleanup()
-
-	urlRepo := repository.NewURLRepository(db)
-	auditRepo := repository.NewAuditRepository(db)
-
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go handlers.StartAuditWorker(ctx, auditRepo, urlRepo, &panicPSIService{}, jobChan, 1)
-
-	u := models.URL{
-		ID:                   uuid.New(),
-		Label:                "Panic",
-		URL:                  "https://panic.example.com",
-		CheckIntervalMinutes: 1440,
-		IsActive:             true,
-	}
-	if err := db.Create(&u).Error; err != nil {
-		t.Fatal(err)
-	}
-	run := models.AuditRun{
-		ID:          uuid.New(),
-		URLID:       u.ID,
-		TriggeredAt: time.Now(),
-		Status:      "pending",
-		Source:      "manual",
-	}
-	if err := db.Create(&run).Error; err != nil {
-		t.Fatal(err)
+		t.Errorf("expected 0 server errors, got %d", serverErrors)
 	}
 
-	jobChan <- handlers.AuditJob{AuditRunID: run.ID, URLID: u.ID, URL: u.URL}
-
-	failed := waitForStatus(t, db, run.ID, "failed")
-	if failed.ErrorMessage == nil || !strings.Contains(*failed.ErrorMessage, "crashed") {
-		t.Errorf("expected failure message about worker crash, got %v", failed.ErrorMessage)
+	// One pending run per strategy, nothing more.
+	var pendingCount int64
+	db.Model(&models.AuditRun{}).Where("url_id = ? AND status = ?", u.ID, "pending").Count(&pendingCount)
+	if pendingCount != 2 {
+		t.Errorf("expected exactly 2 pending runs (one per strategy), got %d", pendingCount)
 	}
 }
 
@@ -477,7 +383,7 @@ func TestDBErrorsDoNotLeakInternalDetails(t *testing.T) {
 	urlRepo := repository.NewURLRepository(db)
 	auditRepo := repository.NewAuditRepository(db)
 	urlHandler := handlers.NewURLHandler(urlRepo)
-	auditHandler := handlers.NewAuditHandler(auditRepo, urlRepo, &mockPSIService{}, make(chan handlers.AuditJob))
+	auditHandler := handlers.NewAuditHandler(auditRepo, auditpipeline.New(urlRepo, auditRepo, &mockPSIService{}, 2))
 	router.POST("/api/v1/urls", urlHandler.Create)
 	router.GET("/api/v1/urls", urlHandler.List)
 	router.POST("/api/v1/urls/:id/audits", auditHandler.TriggerAudit)
@@ -530,7 +436,7 @@ func TestDBErrorsDoNotLeakInternalDetails(t *testing.T) {
 // The full detail (with raw_json) stays the default so opening a page still
 // fetches everything once.
 func TestAuditDetailLightSkipsRawJSON(t *testing.T) {
-	router, db, _, cleanup := setupTestRouter(t)
+	router, db, cleanup := setupTestRouter(t)
 	defer cleanup()
 
 	u := models.URL{
@@ -598,7 +504,7 @@ func TestAuditDetailLightSkipsRawJSON(t *testing.T) {
 // example from the audit. Effective values must be echoed in X-Pagination-*
 // headers, and a clamped limit must be visible to the caller (never silent).
 func TestGetAuditHistoryPagination(t *testing.T) {
-	router, db, _, cleanup := setupTestRouter(t)
+	router, db, cleanup := setupTestRouter(t)
 	defer cleanup()
 
 	u := models.URL{

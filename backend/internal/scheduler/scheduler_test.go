@@ -7,8 +7,8 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/yourhandle/seo-checker/internal/auditpipeline"
 	"github.com/yourhandle/seo-checker/internal/database"
-	"github.com/yourhandle/seo-checker/internal/handlers"
 	"github.com/yourhandle/seo-checker/internal/models"
 	"github.com/yourhandle/seo-checker/internal/repository"
 	"github.com/yourhandle/seo-checker/internal/scheduler"
@@ -16,69 +16,20 @@ import (
 	"gorm.io/gorm"
 )
 
-// Mock URL Repository
-type mockURLRepository struct {
-	urls []models.URL
+type dummyPSIService struct{}
+
+func (s *dummyPSIService) RunAudit(ctx context.Context, _ string, _ string) (*models.AuditRun, error) {
+	val := 90.0
+	return &models.AuditRun{
+		PerformanceScore:   &val,
+		AccessibilityScore: &val,
+		BestPracticesScore: &val,
+		SEOScore:           &val,
+		Status:             "done",
+	}, nil
 }
 
-func (m *mockURLRepository) Create(url *models.URL) error {
-	m.urls = append(m.urls, *url)
-	return nil
-}
-func (m *mockURLRepository) List() ([]models.URL, error) {
-	return m.urls, nil
-}
-func (m *mockURLRepository) ListActive() ([]models.URL, error) {
-	var active []models.URL
-	for _, u := range m.urls {
-		if u.IsActive && u.CheckIntervalMinutes > 0 {
-			active = append(active, u)
-		}
-	}
-	return active, nil
-}
-func (m *mockURLRepository) GetByID(id uuid.UUID) (*models.URL, error) {
-	for _, u := range m.urls {
-		if u.ID == id {
-			return &u, nil
-		}
-	}
-	return nil, gorm.ErrRecordNotFound
-}
-func (m *mockURLRepository) Update(url *models.URL) error                                { return nil }
-func (m *mockURLRepository) Delete(url *models.URL) error                                { return nil }
-func (m *mockURLRepository) UpdateLastAuditAt(id uuid.UUID, timeStamp interface{}) error { return nil }
-
-// Mock Audit Repository
-type mockAuditRepository struct {
-	runs []models.AuditRun
-}
-
-func (m *mockAuditRepository) Create(auditRun *models.AuditRun) error {
-	m.runs = append(m.runs, *auditRun)
-	return nil
-}
-func (m *mockAuditRepository) CountInflightByURLID(urlID uuid.UUID) (int64, error) { return 0, nil }
-func (m *mockAuditRepository) GetHistoryByURLID(urlID uuid.UUID, limit, offset int) ([]models.AuditRun, error) {
-	return nil, nil
-}
-func (m *mockAuditRepository) GetDetailByID(id uuid.UUID, light bool) (*models.AuditRun, error) {
-	return nil, nil
-}
-func (m *mockAuditRepository) ListActive() ([]models.AuditRun, error) {
-	var active []models.AuditRun
-	for _, r := range m.runs {
-		if r.Status == "pending" || r.Status == "running" {
-			active = append(active, r)
-		}
-	}
-	return active, nil
-}
-func (m *mockAuditRepository) UpdateStatus(id uuid.UUID, status string) error     { return nil }
-func (m *mockAuditRepository) Update(id uuid.UUID, updates models.AuditRun) error { return nil }
-func (m *mockAuditRepository) UpdateWithMap(id uuid.UUID, updates map[string]interface{}) error {
-	return nil
-}
+func (s *dummyPSIService) CheckAPI(ctx context.Context) error { return nil }
 
 func testDB(t *testing.T) (*gorm.DB, func() error) {
 	t.Helper()
@@ -90,8 +41,6 @@ func testDB(t *testing.T) (*gorm.DB, func() error) {
 	if err != nil {
 		t.Skipf("postgres unavailable (%v) — skipping integration test", err)
 	}
-	// Fresh schema + clean slate per test so duplicate-key and row-count
-	// assertions stay deterministic.
 	if err := database.Migrate(db); err != nil {
 		cleanup()
 		t.Fatalf("Migrate in testDB: %v", err)
@@ -108,20 +57,11 @@ func testDB(t *testing.T) (*gorm.DB, func() error) {
 }
 
 func TestStartStop(t *testing.T) {
-	jobChan := make(chan handlers.AuditJob, 10)
-
-	// Use a mock scheduler that doesn't need a real DB
-	// We test the goroutine lifecycle by verifying Start/Stop completes without hanging
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-
-	s := scheduler.New(nil, nil, nil, jobChan, 1*time.Second)
+	s := scheduler.New(nil, nil, nil, 1*time.Second)
 	s.Start()
 
-	// Let it run a few ticks
 	time.Sleep(100 * time.Millisecond)
 
-	// Stop should not block forever
 	done := make(chan struct{})
 	go func() {
 		s.Stop()
@@ -134,18 +74,15 @@ func TestStartStop(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("Stop did not return within timeout — goroutine leak detected")
 	}
-
-	_ = ctx
 }
 
 func TestTickFindsDueURLs(t *testing.T) {
 	db, _ := testDB(t)
-	jobChan := make(chan handlers.AuditJob, 50)
-
 	urlRepo := repository.NewURLRepository(db)
 	auditRepo := repository.NewAuditRepository(db)
+	pipe := auditpipeline.New(urlRepo, auditRepo, &dummyPSIService{}, 2)
 
-	s := scheduler.New(urlRepo, auditRepo, db, jobChan, 1*time.Minute)
+	s := scheduler.New(urlRepo, db, pipe, 1*time.Minute)
 
 	// Create a URL that is due (last_audit_at = 2 hours ago)
 	lastAudit := time.Now().Add(-2 * time.Hour)
@@ -171,43 +108,41 @@ func TestTickFindsDueURLs(t *testing.T) {
 	}
 	db.Create(&recentURL)
 
-	// Run tick
 	s.Tick()
 
-	// Both strategies for the due URL should be enqueued (mobile + desktop)
+	// Both strategies for the due URL should be enqueued as pending runs
+	var runs []models.AuditRun
+	if err := db.Where("url_id = ?", urlObj.ID).Find(&runs).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(runs) != 2 {
+		t.Errorf("expected 2 runs enqueued for due URL, got %d", len(runs))
+	}
 	strats := map[string]bool{}
-	for i := 0; i < 2; i++ {
-		select {
-		case job := <-jobChan:
-			if job.URLID != urlObj.ID {
-				t.Errorf("expected job for %s, got %s", urlObj.ID, job.URLID)
-			}
-			strats[job.Strategy] = true
-		case <-time.After(2 * time.Second):
-			t.Fatal("no job received from channel")
-		}
+	for _, r := range runs {
+		strats[r.Strategy] = true
 	}
 	if !strats["mobile"] || !strats["desktop"] {
-		t.Errorf("expected both mobile and desktop jobs, got %v", strats)
+		t.Errorf("expected mobile and desktop strategies, got %v", strats)
 	}
 
-	// Channel should be empty (no job for recentURL)
-	select {
-	case <-jobChan:
-		t.Error("unexpected job in channel for non-due URL")
-	default:
-		// OK
+	// No runs should be enqueued for the non-due URL
+	var recentRuns []models.AuditRun
+	if err := db.Where("url_id = ?", recentURL.ID).Find(&recentRuns).Error; err != nil {
+		t.Fatal(err)
+	}
+	if len(recentRuns) != 0 {
+		t.Errorf("expected 0 runs for non-due URL, got %d", len(recentRuns))
 	}
 }
 
 func TestTickPreventsDoubleSchedule(t *testing.T) {
 	db, _ := testDB(t)
-	jobChan := make(chan handlers.AuditJob, 50)
-
 	urlRepo := repository.NewURLRepository(db)
 	auditRepo := repository.NewAuditRepository(db)
+	pipe := auditpipeline.New(urlRepo, auditRepo, &dummyPSIService{}, 2)
 
-	s := scheduler.New(urlRepo, auditRepo, db, jobChan, 1*time.Minute)
+	s := scheduler.New(urlRepo, db, pipe, 1*time.Minute)
 
 	// Create a URL that is due
 	urlObj := models.URL{
@@ -232,25 +167,23 @@ func TestTickPreventsDoubleSchedule(t *testing.T) {
 		db.Create(&auditRun)
 	}
 
-	// Run tick
 	s.Tick()
 
-	// No job should be enqueued because there's already a pending run
-	select {
-	case job := <-jobChan:
-		t.Errorf("unexpected job enqueued for URL with pending audit: %v", job)
-	default:
-		// OK — no job enqueued
+	// No additional runs should be created
+	var count int64
+	db.Model(&models.AuditRun{}).Where("url_id = ?", urlObj.ID).Count(&count)
+	if count != 2 {
+		t.Errorf("expected exactly the 2 pre-existing pending runs, got %d", count)
 	}
 }
 
 func TestTickSkipsInactiveURLs(t *testing.T) {
 	db, _ := testDB(t)
-	jobChan := make(chan handlers.AuditJob, 50)
 	urlRepo := repository.NewURLRepository(db)
 	auditRepo := repository.NewAuditRepository(db)
+	pipe := auditpipeline.New(urlRepo, auditRepo, &dummyPSIService{}, 2)
 
-	s := scheduler.New(urlRepo, auditRepo, db, jobChan, 1*time.Minute)
+	s := scheduler.New(urlRepo, db, pipe, 1*time.Minute)
 
 	// Create an inactive URL that would be due if active
 	urlObj := models.URL{
@@ -262,27 +195,25 @@ func TestTickSkipsInactiveURLs(t *testing.T) {
 	}
 	db.Create(&urlObj)
 
-	// GORM's default:true tag omits zero-value IsActive on INSERT (DB default applies),
-	// so force the column explicitly to guarantee the URL is inactive.
+	// Force the column explicitly to guarantee the URL is inactive
 	db.Model(&models.URL{}).Where("id = ?", urlObj.ID).Update("is_active", false)
 
 	s.Tick()
 
-	select {
-	case <-jobChan:
-		t.Error("unexpected job enqueued for inactive URL")
-	default:
-		// OK
+	var count int64
+	db.Model(&models.AuditRun{}).Where("url_id = ?", urlObj.ID).Count(&count)
+	if count != 0 {
+		t.Errorf("expected 0 runs for inactive URL, got %d", count)
 	}
 }
 
 func TestTickPrunesOldRawJSON(t *testing.T) {
 	db, _ := testDB(t)
-	jobChan := make(chan handlers.AuditJob, 50)
 	urlRepo := repository.NewURLRepository(db)
 	auditRepo := repository.NewAuditRepository(db)
+	pipe := auditpipeline.New(urlRepo, auditRepo, &dummyPSIService{}, 2)
 
-	s := scheduler.New(urlRepo, auditRepo, db, jobChan, 1*time.Minute)
+	s := scheduler.New(urlRepo, db, pipe, 1*time.Minute)
 	s.SetRetentionDays(30)
 
 	u := models.URL{
