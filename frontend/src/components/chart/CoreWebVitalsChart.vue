@@ -53,10 +53,23 @@ const textColor: Record<string, string> = {
   error: 'text-status-error',
   missing: 'text-text-muted',
 };
+
+const STATUS_WORD: Record<string, string> = {
+  good: 'good',
+  warning: 'watch',
+  error: 'poor',
+  missing: 'pending',
+};
+
+const summary = computed(() =>
+  rows.value
+    .map((r) => `${r.label} ${r.format(r.value)} (${STATUS_WORD[r.status]})`)
+    .join('. '),
+);
 </script>
 
 <template>
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-8 p-8 border border-border-structural rounded-panel bg-surface-primary">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-8 p-8 border border-border-structural rounded-panel bg-surface-primary" role="img" :aria-label="`Core Web Vitals. ${summary}`">
     <div v-for="row in rows" :key="row.key" class="flex flex-col gap-2 min-w-0">
       <div class="flex items-baseline justify-between gap-3">
         <span class="text-xs font-mono text-text-muted uppercase tracking-wide">{{ row.label }}</span>

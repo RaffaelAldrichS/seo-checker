@@ -96,6 +96,32 @@
   }
 }
 
+@layer components {
+  .page-enter-active,
+  .page-leave-active {
+    transition:
+      opacity var(--duration-page) ease,
+      transform var(--duration-page) ease;
+  }
+  .page-enter-from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  .page-leave-to {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .page-enter-active,
+    .page-leave-active {
+      transition: none;
+    }
+    .page-enter-from {
+      transform: none;
+    }
+  }
+}
+
 @layer utilities {
   .text-balance {
     text-wrap: balance;

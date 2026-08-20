@@ -81,18 +81,18 @@ const avgPerformance = computed(() => {
 
     <!-- Loading -->
     <div v-if="auditStore.loading && !audits.length" class="flex flex-col gap-6 animate-pulse">
-      <div class="h-80 bg-surface-primary rounded-xl"></div>
-      <div class="h-64 bg-surface-primary rounded-xl"></div>
+      <div class="h-80 bg-surface-primary rounded-panel"></div>
+      <div class="h-64 bg-surface-primary rounded-panel"></div>
     </div>
 
     <!-- Error -->
-    <div v-else-if="auditStore.error" class="border border-status-error/30 rounded-xl bg-status-error/5 p-6">
+    <div v-else-if="auditStore.error" class="border border-status-error/30 rounded-panel bg-status-error/5 p-6">
       <div class="text-status-error font-medium mb-1">Failed to load audit history</div>
       <div class="text-sm text-text-secondary">{{ auditStore.error }}</div>
     </div>
 
     <!-- Empty -->
-    <div v-else-if="!audits.length" class="flex flex-col items-center justify-center py-20 border border-border-structural border-dashed rounded-xl bg-surface-primary">
+    <div v-else-if="!audits.length" class="flex flex-col items-center justify-center py-20 border border-border-structural border-dashed rounded-panel bg-surface-primary">
       <PhChartLine class="w-8 h-8 text-text-muted mb-4" />
       <div class="text-lg font-medium text-text-primary mb-2 tracking-tight">NO AUDITS YET</div>
       <p class="text-text-secondary text-sm max-w-sm text-center mb-6">Run your first audit from the monitor page to establish a baseline.</p>
@@ -102,7 +102,7 @@ const avgPerformance = computed(() => {
     <!-- Content -->
     <template v-else>
       <!-- Strategy-specific empty state -->
-      <div v-if="!filteredAudits.length" class="flex flex-col items-center justify-center py-20 border border-border-structural border-dashed rounded-xl bg-surface-primary">
+      <div v-if="!filteredAudits.length" class="flex flex-col items-center justify-center py-20 border border-border-structural border-dashed rounded-panel bg-surface-primary">
         <PhChartLine class="w-8 h-8 text-text-muted mb-4" />
         <div class="text-lg font-medium text-text-primary mb-2 tracking-tight">NO {{ strategyLabel(strategy) }} AUDITS</div>
         <p class="text-text-secondary text-sm max-w-sm text-center mb-6">Run a check from the monitor page to capture {{ strategyLabel(strategy).toLowerCase() }} results.</p>
@@ -112,16 +112,16 @@ const avgPerformance = computed(() => {
       <template v-else>
       <!-- Summary strip -->
       <section class="grid grid-cols-3 gap-6">
-        <div class="border border-border-structural rounded-xl bg-surface-primary p-5">
-          <div class="text-[11px] font-mono text-text-muted uppercase tracking-wide mb-2">Total Audits</div>
+        <div class="border border-border-structural rounded-panel bg-surface-primary p-5">
+          <div class="text-meta font-mono text-text-muted uppercase tracking-wide mb-2">Total Audits</div>
           <div class="text-3xl font-mono text-text-primary">{{ totalAudits }}</div>
         </div>
-        <div class="border border-border-structural rounded-xl bg-surface-primary p-5">
-          <div class="text-[11px] font-mono text-text-muted uppercase tracking-wide mb-2">Completed</div>
+        <div class="border border-border-structural rounded-panel bg-surface-primary p-5">
+          <div class="text-meta font-mono text-text-muted uppercase tracking-wide mb-2">Completed</div>
           <div class="text-3xl font-mono text-text-primary">{{ doneAudits }}</div>
         </div>
-        <div class="border border-border-structural rounded-xl bg-surface-primary p-5">
-          <div class="text-[11px] font-mono text-text-muted uppercase tracking-wide mb-2">Avg Performance</div>
+        <div class="border border-border-structural rounded-panel bg-surface-primary p-5">
+          <div class="text-meta font-mono text-text-muted uppercase tracking-wide mb-2">Avg Performance</div>
           <div class="text-3xl font-mono" :class="avgPerformance === null ? 'text-text-muted' : 'text-text-primary'">
             {{ avgPerformance ?? '—' }}
           </div>
@@ -131,7 +131,7 @@ const avgPerformance = computed(() => {
       <!-- Score trajectory -->
       <section>
         <h2 class="text-xs font-mono font-medium text-text-secondary uppercase tracking-wider mb-4">Score Trajectory</h2>
-        <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+        <div class="border border-border-structural rounded-panel bg-surface-primary p-6">
           <ScoreHistoryChart :series="series" />
         </div>
       </section>
@@ -139,7 +139,7 @@ const avgPerformance = computed(() => {
       <!-- Runs table -->
       <section>
         <h2 class="text-xs font-mono font-medium text-text-secondary uppercase tracking-wider mb-4">Audit Runs</h2>
-        <div class="overflow-x-auto border border-border-structural rounded-xl bg-canvas">
+        <div class="overflow-x-auto border border-border-structural rounded-panel bg-canvas">
           <table class="w-full text-left text-sm whitespace-nowrap">
             <thead>
               <tr class="border-b border-border-structural bg-surface-primary text-xs font-mono text-text-muted uppercase">
@@ -162,7 +162,7 @@ const avgPerformance = computed(() => {
                 <td class="px-4 py-3 font-mono text-xs text-text-secondary">
                   {{ formatTimestamp(audit.triggered_at) }}
                 </td>
-                <td class="px-4 py-3 font-mono text-[10px] uppercase tracking-wide text-text-muted">
+                <td class="px-4 py-3 font-mono text-tech uppercase tracking-wide text-text-muted">
                   {{ strategyLabel(audit.strategy) }}
                 </td>
                 <td class="px-4 py-3 font-mono text-text-primary">{{ formatScore(audit.performance_score) }}</td>

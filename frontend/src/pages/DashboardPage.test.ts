@@ -11,6 +11,7 @@ const fetchUrls = vi.fn();
 const stopAllPolling = vi.fn();
 const triggerAudit = vi.fn();
 const startPolling = vi.fn();
+const fetchHistoryBatch = vi.fn(() => Promise.resolve([]));
 
 const urlState = {
   urls: [],
@@ -28,6 +29,7 @@ vi.mock('../stores/auditStore', () => ({
     stopAllPolling,
     triggerAudit,
     startPolling,
+    fetchHistoryBatch,
   }),
 }));
 
@@ -42,6 +44,7 @@ describe('DashboardPage error state', () => {
     stopAllPolling.mockReset();
     triggerAudit.mockReset();
     startPolling.mockReset();
+    fetchHistoryBatch.mockResolvedValue([]);
   });
 
   it('renders error banner with retry when fetch fails', async () => {
@@ -110,6 +113,7 @@ describe('DashboardPage Check Now feedback', () => {
     urlState.error = null;
     triggerAudit.mockReset();
     startPolling.mockReset();
+    fetchHistoryBatch.mockResolvedValue([]);
   });
 
   const clickCheckNow = async (wrapper: any) => {

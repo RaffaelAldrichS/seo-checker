@@ -5,6 +5,7 @@ import { formatScore, formatShortDate, formatTimestamp } from '../../utils/forma
 
 const props = defineProps<{
   series: ScorePoint[][];
+  emphasis?: string;
 }>();
 
 const WIDTH = 720;
@@ -26,6 +27,11 @@ const FALLBACK_STYLE = { width: 1, dasharray: '', color: 'var(--color-text-secon
 
 function strokeStyleOf(cat: ScoreCategory | undefined) {
   return (cat ? STROKE_STYLES[cat.lineStyle] : undefined) ?? FALLBACK_STYLE;
+}
+
+function lineOpacityFor(cat: ScoreCategory | undefined): number | undefined {
+  if (!props.emphasis) return undefined;
+  return cat?.key === props.emphasis ? 1 : 0.35;
 }
 
 function seriesOf(index: number): ScorePoint[] {
@@ -204,10 +210,10 @@ const ariaLabel = computed(() => {
               :x2="WIDTH - PAD.right"
               :y1="y(t)"
               :y2="y(t)"
-              :stroke="t === 50 || t === 100 ? 'var(--color-border-structural)' : 'var(--color-border-subtle)'"
+              :style="{ stroke: t === 50 || t === 100 ? 'var(--color-border-structural)' : 'var(--color-border-subtle)' }"
               stroke-width="1"
             />
-            <text :x="PAD.left - 8" :y="y(t) + 3" text-anchor="end" class="font-mono" fill="var(--color-text-muted)" font-size="10">
+            <text :x="PAD.left - 8" :y="y(t) + 3" text-anchor="end" class="font-mono" :style="{ fill: 'var(--color-text-muted)' }" font-size="10">
               {{ t }}
             </text>
           </g>
@@ -222,7 +228,7 @@ const ariaLabel = computed(() => {
             :x2="WIDTH - PAD.right"
             :y1="y(th.value)"
             :y2="y(th.value)"
-            :stroke="th.color"
+            :style="{ stroke: th.color }"
             stroke-width="1"
             stroke-dasharray="4 4"
             opacity="0.5"
@@ -238,7 +244,7 @@ const ariaLabel = computed(() => {
             :y="HEIGHT - 8"
             text-anchor="middle"
             class="font-mono"
-            fill="var(--color-text-muted)"
+            :style="{ fill: 'var(--color-text-muted)' }"
             font-size="10"
           >
             {{ formatShortDate(t) }}
@@ -250,14 +256,17 @@ const ariaLabel = computed(() => {
           <path
             v-if="path"
             :d="path"
-            :fill="'none'"
-            :stroke="strokeStyleOf(SCORE_CATEGORIES[i]).color"
+            fill="none"
             :stroke-width="strokeStyleOf(SCORE_CATEGORIES[i]).width"
             :stroke-dasharray="strokeStyleOf(SCORE_CATEGORIES[i]).dasharray || undefined"
             stroke-linecap="round"
             stroke-linejoin="round"
             class="chart-line"
-            :style="{ animationDelay: `${i * 80}ms` }"
+            :style="{
+              stroke: strokeStyleOf(SCORE_CATEGORIES[i]).color,
+              '--chart-line-opacity': lineOpacityFor(SCORE_CATEGORIES[i]) ?? 1,
+              animationDelay: `${i * 80}ms`,
+            }"
           />
           <!-- Point markers for sparse series so single-point data stays visible -->
           <template v-if="markersOf(i).length">
@@ -267,7 +276,7 @@ const ariaLabel = computed(() => {
               :cx="x(p.timestamp)"
               :cy="y(p.value)"
               r="2.5"
-              :fill="strokeStyleOf(SCORE_CATEGORIES[i]).color"
+              :style="{ fill: strokeStyleOf(SCORE_CATEGORIES[i]).color }"
               opacity="0.7"
             />
           </template>
@@ -277,8 +286,7 @@ const ariaLabel = computed(() => {
             :cx="x(seriesOf(i)[activeIndex]?.timestamp ?? 0)"
             :cy="y(seriesOf(i)[activeIndex]?.value ?? 0)"
             r="3.5"
-            :fill="strokeStyleOf(SCORE_CATEGORIES[i]).color"
-            stroke="var(--color-canvas)"
+            :style="{ fill: strokeStyleOf(SCORE_CATEGORIES[i]).color, stroke: 'var(--color-canvas)' }"
             stroke-width="1.5"
           />
         </g>
@@ -319,6 +327,7 @@ const ariaLabel = computed(() => {
 
 <style scoped>
 .chart-line {
+  --chart-line-opacity: 1;
   opacity: 0;
   animation: chart-fade-in var(--duration-chart) ease-out forwards;
 }
@@ -335,7 +344,7 @@ const ariaLabel = computed(() => {
     opacity: 0;
   }
   to {
-    opacity: 1;
+    opacity: var(--chart-line-opacity);
   }
 }
 </style>

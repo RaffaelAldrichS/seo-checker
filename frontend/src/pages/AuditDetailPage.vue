@@ -76,26 +76,26 @@ const handleRetry = async () => {
 
       <div class="border-b border-border-structural pb-8">
         <h1 class="text-2xl md:text-3xl font-mono font-medium text-text-primary tracking-tight">
-          AUDIT #{{ headerId }} <span class="inline-block align-middle text-xs border border-border-structural rounded px-2 py-0.5 text-text-muted font-mono ml-2">{{ headerStrategy }}</span><span v-if="headerDate"> · {{ headerDate }}</span>
+          AUDIT #{{ headerId }} <span class="inline-block align-middle text-xs border border-border-structural rounded-control px-2 py-0.5 text-text-muted font-mono ml-2">{{ headerStrategy }}</span><span v-if="headerDate"> · {{ headerDate }}</span>
         </h1>
       </div>
     </header>
 
     <!-- Loading -->
     <div v-if="auditStore.loading && !audit" class="flex flex-col gap-6 animate-pulse">
-      <div class="h-40 bg-surface-primary rounded-xl"></div>
-      <div class="h-64 bg-surface-primary rounded-xl"></div>
+      <div class="h-40 bg-surface-primary rounded-panel"></div>
+      <div class="h-64 bg-surface-primary rounded-panel"></div>
     </div>
 
     <!-- Error -->
-    <div v-else-if="auditStore.error" class="border border-status-error/30 rounded-xl bg-status-error/5 p-6">
+    <div v-else-if="auditStore.error" class="border border-status-error/30 rounded-panel bg-status-error/5 p-6">
       <div class="text-status-error font-medium mb-1">Failed to load audit</div>
       <div class="text-sm text-text-secondary">{{ auditStore.error }}</div>
     </div>
 
     <!-- In-progress / failed -->
     <div v-else-if="audit && (isRunning || audit.status === 'failed')">
-      <div class="border border-border-structural rounded-xl bg-surface-primary py-12 px-6">
+      <div class="border border-border-structural rounded-panel bg-surface-primary py-12 px-6">
         <AuditProgress :status="audit.status" @retry="handleRetry" />
       </div>
     </div>
@@ -104,18 +104,21 @@ const handleRetry = async () => {
     <template v-else-if="audit">
       <!-- Scores -->
       <section>
-        <h2 class="text-xs font-mono font-medium text-text-secondary uppercase tracking-wider mb-6">Category Scores</h2>
+        <h2 class="text-xs font-mono font-medium text-text-secondary uppercase tracking-wider">Category Scores</h2>
+        <div class="flex items-center gap-3 mb-6">
+          <span class="text-xs font-mono text-status-good uppercase tracking-wide">Audit Complete</span>
+        </div>
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+          <div class="border border-border-structural rounded-panel bg-surface-primary p-6">
             <ScoreDisplay :score="audit.performance_score" label="Performance" />
           </div>
-          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+          <div class="border border-border-structural rounded-panel bg-surface-primary p-6">
             <ScoreDisplay :score="audit.accessibility_score" label="Accessibility" />
           </div>
-          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+          <div class="border border-border-structural rounded-panel bg-surface-primary p-6">
             <ScoreDisplay :score="audit.best_practices_score" label="Best Practices" />
           </div>
-          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+          <div class="border border-border-structural rounded-panel bg-surface-primary p-6">
             <ScoreDisplay :score="audit.seo_score" label="SEO" />
           </div>
         </div>
@@ -143,7 +146,7 @@ const handleRetry = async () => {
         </button>
         <pre
           v-if="showRawJson"
-          class="mt-4 p-4 bg-canvas border border-border-structural rounded-lg text-xs font-mono text-text-secondary overflow-auto max-h-96 leading-relaxed"
+          class="mt-4 p-4 bg-canvas border border-border-structural rounded-control text-xs font-mono text-text-secondary overflow-auto max-h-96 leading-relaxed"
         >{{ JSON.stringify(audit.raw_json, null, 2) }}</pre>
       </section>
     </template>

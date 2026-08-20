@@ -52,6 +52,18 @@ export const useAuditStore = defineStore('audit', () => {
     }
   }
 
+  // Gather audit history across many URLs at once (dashboard drift/delta).
+  // Uses the existing /urls/:id/audits endpoint; runs are filtered to done +
+  // mobile so the drift computation stays on real data only.
+  async function fetchHistoryBatch(urlIds: string[]): Promise<AuditRun[]> {
+    const settled = await Promise.allSettled(urlIds.map((id) => auditApi.getAudits(id)));
+    const all: AuditRun[] = [];
+    settled.forEach((r) => {
+      if (r.status === 'fulfilled') all.push(...r.value);
+    });
+    return all;
+  }
+
   function startPolling(auditId: string, onComplete?: (audit: AuditRun) => void) {
     if (activePolls.value.has(auditId)) return;
     activePolls.value.add(auditId);
@@ -110,6 +122,7 @@ export const useAuditStore = defineStore('audit', () => {
     fetchAudits,
     fetchAudit,
     triggerAudit,
+    fetchHistoryBatch,
     startPolling,
     stopPolling,
     stopAllPolling

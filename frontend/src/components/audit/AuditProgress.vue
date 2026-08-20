@@ -34,6 +34,11 @@ const statusText = computed(() => {
       <span class="text-text-muted mt-2 block">{{ statusText }}</span>
     </div>
 
+    <div v-else-if="status === 'done'" class="text-sm font-mono text-status-good uppercase tracking-wide">
+      AUDIT COMPLETE<br>
+      <span class="text-text-muted mt-2 block normal-case tracking-normal">{{ statusText }}</span>
+    </div>
+
     <div v-else-if="status === 'failed'" class="text-status-error text-sm font-mono flex flex-col items-center gap-4">
       AUDIT FAILED<br>
       <span class="text-text-muted mt-2 block">We couldn't complete this audit.</span>

@@ -3,6 +3,7 @@ import { ref } from 'vue';
 import { useRouter } from 'vue-router';
 import { useUrlStore } from '../stores/urlStore';
 import BaseButton from '../components/ui/BaseButton.vue';
+import BaseInput from '../components/ui/BaseInput.vue';
 import { PhArrowLeft } from '@phosphor-icons/vue';
 
 const router = useRouter();
@@ -24,6 +25,13 @@ const isValidUrl = (url: string): boolean => {
   } catch {
     return false;
   }
+};
+
+const fieldError = (field: 'url' | 'label'): string | undefined => {
+  if (!error.value) return undefined;
+  if (field === 'url' && error.value.includes('URL')) return error.value;
+  if (field === 'label' && error.value.includes('Label')) return error.value;
+  return undefined;
 };
 
 const submit = async () => {
@@ -64,49 +72,46 @@ const submit = async () => {
     </div>
 
     <form @submit.prevent="submit" class="flex flex-col gap-8">
-      <div class="flex flex-col gap-2">
-        <label for="url" class="text-sm font-medium text-text-primary uppercase tracking-wide text-[11px] font-mono">URL</label>
-        <input 
-          id="url"
-          v-model="form.url"
-          type="url" 
-          placeholder="https://example.com"
-          class="w-full bg-surface-primary border border-border-structural rounded-lg px-4 py-3 text-base text-text-primary placeholder-text-muted focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors"
-          required
-        />
-      </div>
-      
-      <div class="flex flex-col gap-2">
-        <label for="label" class="text-sm font-medium text-text-primary uppercase tracking-wide text-[11px] font-mono">Name</label>
-        <input 
-          id="label"
-          v-model="form.label"
-          type="text" 
-          placeholder="Client Website"
-          class="w-full bg-surface-primary border border-border-structural rounded-lg px-4 py-3 text-base text-text-primary placeholder-text-muted focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors"
-          required
-        />
-      </div>
+      <BaseInput
+        id="url"
+        v-model="form.url"
+        label="URL"
+        type="url"
+        placeholder="https://example.com"
+        required
+        :error="fieldError('url') ?? null"
+      />
+
+      <BaseInput
+        id="label"
+        v-model="form.label"
+        label="Name"
+        type="text"
+        placeholder="Client Website"
+        required
+        :error="fieldError('label') ?? null"
+      />
 
       <div class="flex flex-col gap-2">
-        <label for="interval" class="text-sm font-medium text-text-primary uppercase tracking-wide text-[11px] font-mono">Monitoring Interval</label>
+        <label for="interval" class="text-tech font-mono font-medium text-text-primary uppercase tracking-wide">Monitoring Interval</label>
         <select 
           id="interval"
           v-model.number="form.check_interval_minutes"
-          class="w-full bg-surface-primary border border-border-structural rounded-lg px-4 py-3 text-base text-text-primary focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors appearance-none"
+          class="w-full bg-surface-primary border border-border-structural rounded-control px-4 py-3 text-body text-text-primary focus:outline-none focus:border-brand focus:ring-1 focus:ring-brand transition-colors appearance-none"
         >
           <option :value="60">Every hour</option>
           <option :value="1440">Every day</option>
           <option :value="10080">Every week</option>
         </select>
+        <span class="text-xs text-text-muted">How often Baseline should re-check this website.</span>
       </div>
 
-      <div v-if="error" class="text-status-error text-sm">
+      <div v-if="error" class="text-status-error text-sm" role="alert">
         {{ error }}
       </div>
       
       <div class="pt-4 flex flex-col gap-4">
-        <div class="text-xs text-text-muted">Your first audit will run when you click Check Now on the monitor page.</div>
+        <div class="text-xs text-text-muted">Your first audit runs immediately after you save this monitor.</div>
         <BaseButton variant="primary" type="submit" class="w-full sm:w-auto self-start" :disabled="isSubmitting">
           {{ isSubmitting ? 'Adding...' : 'ADD MONITOR ↗' }}
         </BaseButton>

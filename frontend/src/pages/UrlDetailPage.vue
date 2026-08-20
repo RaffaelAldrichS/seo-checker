@@ -85,12 +85,16 @@ const handleDelete = async () => {
 </script>
 
 <template>
-  <div v-if="urlStore.loading && !currentUrl" class="flex flex-col gap-6 animate-pulse">
-    <div class="h-8 w-64 bg-surface-primary rounded"></div>
-    <div class="h-48 bg-surface-primary rounded-xl"></div>
-    <div class="h-64 bg-surface-primary rounded-xl"></div>
-  </div>
-  <div v-else-if="currentUrl" class="flex flex-col gap-10">
+  <div>
+    <template v-if="urlStore.loading && !currentUrl">
+      <div class="flex flex-col gap-6 animate-pulse">
+        <div class="h-8 w-64 bg-surface-primary rounded-control"></div>
+        <div class="h-48 bg-surface-primary rounded-panel"></div>
+        <div class="h-64 bg-surface-primary rounded-panel"></div>
+      </div>
+    </template>
+    <template v-else-if="currentUrl">
+      <div class="flex flex-col gap-10">
     <!-- Header -->
     <header>
       <button @click="router.push('/')" class="flex items-center gap-2 text-text-muted hover:text-text-primary text-sm font-medium mb-8 transition-colors">
@@ -104,7 +108,7 @@ const handleDelete = async () => {
           <div class="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm">
             <a :href="currentUrl.url" target="_blank" class="text-text-secondary hover:text-text-primary underline decoration-border-structural underline-offset-4">{{ currentUrl.url }}</a>
             <span class="text-border-structural">•</span>
-            <span class="text-text-muted flex items-center gap-1.5 font-mono text-[11px] uppercase">
+            <span class="text-text-muted flex items-center gap-1.5 font-mono text-meta uppercase">
               <PhClock class="w-3.5 h-3.5" />
               Interval: {{ currentUrl.check_interval_minutes }}m
             </span>
@@ -126,13 +130,13 @@ const handleDelete = async () => {
       </div>
     </header>
 
-    <div v-if="triggerError" class="mt-6 border border-status-error/30 rounded-xl bg-status-error/5 px-4 py-3 text-sm text-status-error">
+    <div v-if="triggerError" class="mt-6 border border-status-error/30 rounded-panel bg-status-error/5 px-4 py-3 text-sm text-status-error">
       {{ triggerError }}
     </div>
 
     <!-- Latest Audit State -->
     <div v-if="isRunning || latestAudit?.status === 'failed'">
-      <div class="border border-border-structural rounded-xl bg-surface-primary py-12 px-6">
+      <div class="border border-border-structural rounded-panel bg-surface-primary py-12 px-6">
         <AuditProgress :status="latestAudit?.status || null" @retry="handleCheckNow" />
       </div>
     </div>
@@ -142,22 +146,25 @@ const handleDelete = async () => {
       <section>
         <div class="flex items-center justify-between mb-6">
           <h2 class="text-xs font-mono font-medium text-text-secondary uppercase tracking-wider">Latest Audit Scores</h2>
-          <span class="text-xs font-mono text-text-muted">
-            {{ formatAuditDate(latestAudit.created_at) }}
-          </span>
+          <div class="flex items-center gap-3">
+            <span class="text-xs font-mono text-status-good uppercase tracking-wide">Audit Complete</span>
+            <span class="text-xs font-mono text-text-muted">
+              {{ formatAuditDate(latestAudit.created_at) }}
+            </span>
+          </div>
         </div>
         
         <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-6">
-          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+          <div class="border border-border-structural rounded-panel bg-surface-primary p-6">
             <ScoreDisplay :score="latestAudit.performance_score" label="Performance" />
           </div>
-          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+          <div class="border border-border-structural rounded-panel bg-surface-primary p-6">
             <ScoreDisplay :score="latestAudit.accessibility_score" label="Accessibility" />
           </div>
-          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+          <div class="border border-border-structural rounded-panel bg-surface-primary p-6">
             <ScoreDisplay :score="latestAudit.best_practices_score" label="Best Practices" />
           </div>
-          <div class="border border-border-structural rounded-xl bg-surface-primary p-6">
+          <div class="border border-border-structural rounded-panel bg-surface-primary p-6">
             <ScoreDisplay :score="latestAudit.seo_score" label="SEO" />
           </div>
         </div>
@@ -167,7 +174,7 @@ const handleDelete = async () => {
       <section>
         <h2 class="text-xs font-mono font-medium text-text-secondary uppercase tracking-wider mb-6">Core Web Vitals</h2>
         
-        <div class="grid grid-cols-2 lg:grid-cols-3 gap-x-12 gap-y-8 p-8 border border-border-structural rounded-xl bg-surface-primary">
+        <div class="grid grid-cols-2 lg:grid-cols-3 gap-x-12 gap-y-8 p-8 border border-border-structural rounded-panel bg-surface-primary">
           <!-- LCP -->
           <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
             <span class="text-xs font-mono text-text-muted">LCP</span>
@@ -201,7 +208,7 @@ const handleDelete = async () => {
         </div>
       </section>
     </template>
-    <div v-else class="text-center py-20 border border-border-structural border-dashed rounded-xl bg-surface-primary">
+    <div v-else class="text-center py-20 border border-border-structural border-dashed rounded-panel bg-surface-primary">
        <div class="text-text-primary font-medium mb-2">No {{ strategy === 'desktop' ? 'Desktop' : 'Mobile' }} audits yet</div>
        <div class="text-sm text-text-secondary">Click Check Now to start an audit.</div>
     </div>
@@ -231,5 +238,7 @@ const handleDelete = async () => {
         </BaseButton>
       </template>
     </BaseModal>
+    </div>
+    </template>
   </div>
 </template>
