@@ -23,8 +23,9 @@ type AuditRun struct {
 	TTFB               *float64       `json:"ttfb"` // ms
 	FCP                *float64       `json:"fcp"`  // ms
 	RawJSON            datatypes.JSON `gorm:"type:jsonb" json:"raw_json,omitempty"`
-	Source             string         `gorm:"size:20;not null;default:'api'" json:"source"`     // "api" | "manual"
-	Status             string         `gorm:"size:20;not null;default:'pending'" json:"status"` // "pending" | "running" | "done" | "failed"
+	Strategy           string         `gorm:"size:20;not null;default:'mobile'" json:"strategy"` // "mobile" | "desktop"
+	Source             string         `gorm:"size:20;not null;default:'api'" json:"source"`      // "api" | "manual"
+	Status             string         `gorm:"size:20;not null;default:'pending'" json:"status"`  // "pending" | "running" | "done" | "failed"
 	ErrorMessage       *string        `json:"error_message"`
 	CreatedAt          time.Time      `json:"created_at"`
 }

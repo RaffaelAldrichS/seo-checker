@@ -63,8 +63,8 @@ func TestMigrateAppliesAllMigrations(t *testing.T) {
 	}
 
 	v, dirty := schemaVersion(t, db)
-	if v != 2 {
-		t.Errorf("migration version = %d, want 2", v)
+	if v != 3 {
+		t.Errorf("migration version = %d, want 3", v)
 	}
 	if dirty {
 		t.Error("migrations should not be dirty")
@@ -88,8 +88,8 @@ func TestMigrateIsIdempotent(t *testing.T) {
 		t.Fatalf("second Migrate should be a no-op: %v", err)
 	}
 	v, dirty := schemaVersion(t, db)
-	if v != 2 || dirty {
-		t.Errorf("version/dirty after second run = %d/%v, want 2/false", v, dirty)
+	if v != 3 || dirty {
+		t.Errorf("version/dirty after second run = %d/%v, want 3/false", v, dirty)
 	}
 }
 
@@ -101,16 +101,21 @@ func TestMigrateRollback(t *testing.T) {
 		t.Fatalf("Migrate: %v", err)
 	}
 
-	// Roll back the last migration (0002: the inflight unique index).
+	// Roll back the last migration (0003: the strategy field and dual index).
 	if err := database.MigrateDown(db, 1); err != nil {
 		t.Fatalf("MigrateDown: %v", err)
 	}
 	v, dirty := schemaVersion(t, db)
-	if v != 1 || dirty {
-		t.Errorf("version/dirty after down = %d/%v, want 1/false", v, dirty)
+	if v != 2 || dirty {
+		t.Errorf("version/dirty after down = %d/%v, want 2/false", v, dirty)
 	}
-	if db.Migrator().HasIndex("audit_runs", "uq_audit_runs_inflight") {
-		t.Error("uq_audit_runs_inflight should be dropped after rollback")
+	// Verify table has no strategy column
+	var count int
+	if err := db.Raw("SELECT count(*) FROM information_schema.columns WHERE table_name='audit_runs' AND column_name='strategy'").Row().Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Error("strategy column should be dropped after rollback")
 	}
 
 	// Migrating forward again restores it.
