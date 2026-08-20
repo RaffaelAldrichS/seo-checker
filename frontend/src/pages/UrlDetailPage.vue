@@ -10,8 +10,7 @@ import BaseBadge from '../components/ui/BaseBadge.vue';
 import BaseModal from '../components/ui/BaseModal.vue';
 import { PhArrowLeft, PhClock, PhTrash, PhWarning } from '@phosphor-icons/vue';
 import StrategyToggle, { type DeviceStrategy } from '../components/ui/StrategyToggle.vue';
-import { formatDistanceToNow } from 'date-fns';
-import { formatAuditDate } from '../utils/format';
+import { formatDuration, formatCls, formatAuditDate } from '../utils/format';
 
 const route = useRoute();
 const router = useRouter();
@@ -82,12 +81,6 @@ const handleDelete = async () => {
     isDeleting.value = false;
     isDeleteModalOpen.value = false;
   }
-};
-
-const formatMs = (ms: number | null): string => {
-  if (ms === null) return '—';
-  if (ms >= 1000) return `${(ms / 1000).toFixed(2)}s`;
-  return `${Math.round(ms)}ms`;
 };
 </script>
 
@@ -178,32 +171,32 @@ const formatMs = (ms: number | null): string => {
           <!-- LCP -->
           <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
             <span class="text-xs font-mono text-text-muted">LCP</span>
-            <span class="text-xl font-mono text-text-primary">{{ formatMs(latestAudit.lcp) }}</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatDuration(latestAudit.lcp) }}</span>
           </div>
           <!-- CLS -->
           <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
             <span class="text-xs font-mono text-text-muted">CLS</span>
-            <span class="text-xl font-mono text-text-primary">{{ latestAudit.cls !== null ? latestAudit.cls.toFixed(3) : '—' }}</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatCls(latestAudit.cls) }}</span>
           </div>
           <!-- TBT -->
           <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
             <span class="text-xs font-mono text-text-muted">TBT</span>
-            <span class="text-xl font-mono text-text-primary">{{ formatMs(latestAudit.tbt) }}</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatDuration(latestAudit.tbt) }}</span>
           </div>
           <!-- INP -->
           <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
             <span class="text-xs font-mono text-text-muted">INP</span>
-            <span class="text-xl font-mono text-text-primary">{{ formatMs(latestAudit.inp) }}</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatDuration(latestAudit.inp) }}</span>
           </div>
           <!-- TTFB -->
           <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
             <span class="text-xs font-mono text-text-muted">TTFB</span>
-            <span class="text-xl font-mono text-text-primary">{{ formatMs(latestAudit.ttfb) }}</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatDuration(latestAudit.ttfb) }}</span>
           </div>
           <!-- FCP -->
           <div class="flex flex-col gap-1 border-l-2 border-border-structural pl-4">
             <span class="text-xs font-mono text-text-muted">FCP</span>
-            <span class="text-xl font-mono text-text-primary">{{ formatMs(latestAudit.fcp) }}</span>
+            <span class="text-xl font-mono text-text-primary">{{ formatDuration(latestAudit.fcp) }}</span>
           </div>
         </div>
       </section>

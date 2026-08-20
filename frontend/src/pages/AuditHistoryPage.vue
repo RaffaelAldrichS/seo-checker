@@ -1,7 +1,6 @@
 <script setup lang="ts">
 import { onMounted, ref, computed } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { format } from 'date-fns';
 import { useUrlStore } from '../stores/urlStore';
 import { useAuditStore } from '../stores/auditStore';
 import ScoreHistoryChart from '../components/chart/ScoreHistoryChart.vue';
@@ -9,7 +8,7 @@ import StrategyToggle, { type DeviceStrategy } from '../components/ui/StrategyTo
 import BaseBadge from '../components/ui/BaseBadge.vue';
 import { RANGE_OPTIONS, type RangeFilter } from '../utils/dateRange';
 import { buildScoreSeries } from '../utils/chartData';
-import { formatScore } from '../utils/format';
+import { formatScore, formatTimestamp } from '../utils/format';
 import { PhArrowLeft, PhChartLine } from '@phosphor-icons/vue';
 
 const route = useRoute();
@@ -161,7 +160,7 @@ const avgPerformance = computed(() => {
                 @click="router.push(`/audits/${audit.id}`)"
               >
                 <td class="px-4 py-3 font-mono text-xs text-text-secondary">
-                  {{ format(new Date(audit.triggered_at), 'dd MMM yyyy · HH:mm') }}
+                  {{ formatTimestamp(audit.triggered_at) }}
                 </td>
                 <td class="px-4 py-3 font-mono text-[10px] uppercase tracking-wide text-text-muted">
                   {{ strategyLabel(audit.strategy) }}

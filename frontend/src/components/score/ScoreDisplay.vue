@@ -1,44 +1,35 @@
 <script setup lang="ts">
 import { computed } from 'vue';
+import { formatScore } from '../../utils/format';
+import { scoreStatusLabel, scoreTextClass, scoreBarClass } from '../../utils/score';
 
 const props = defineProps<{
   score: number | null;
   label: string;
 }>();
 
-const scoreStatus = computed(() => {
-  if (props.score === null) return 'PENDING';
-  if (props.score >= 90) return 'GOOD';
-  if (props.score >= 70) return 'WATCH';
-  if (props.score >= 50) return 'NEEDS IMPROVEMENT';
-  return 'POOR';
-});
+const displayScore = computed(() => (props.score === null ? null : formatScore(props.score)));
 
-const scoreColorClass = computed(() => {
-  if (props.score === null) return 'text-text-muted';
-  if (props.score >= 90) return 'text-status-good';
-  if (props.score >= 50) return 'text-status-warning'; // WATCH and NEEDS IMPROVEMENT both use warning color
-  return 'text-status-error';
-});
+const statusLabel = computed(() => scoreStatusLabel(props.score));
+const textClass = computed(() => scoreTextClass(props.score));
+const barClass = computed(() => scoreBarClass(props.score));
 </script>
 
 <template>
   <div class="flex flex-col gap-2">
     <div class="flex justify-between items-end">
       <span class="text-xs font-mono font-medium text-text-secondary uppercase">{{ label }}</span>
-      <span v-if="score !== null" class="text-xs font-mono" :class="scoreColorClass">{{ scoreStatus }}</span>
+      <span v-if="score !== null" class="text-xs font-mono" :class="textClass">{{ statusLabel }}</span>
     </div>
     <div class="flex items-center gap-4">
-      <span class="text-4xl font-mono font-medium" :class="scoreColorClass">
-        {{ score !== null ? score : '—' }}
+      <span class="text-4xl font-mono font-medium" :class="textClass">
+        {{ displayScore ?? '—' }}
       </span>
       <div class="flex-1 max-w-[120px] relative h-1 bg-surface-elevated rounded-full overflow-hidden">
         <div 
           v-if="score !== null"
           class="absolute top-0 left-0 h-full rounded-full transition-all duration-500 ease-out"
-          :class="[
-            score >= 90 ? 'bg-status-good' : score >= 50 ? 'bg-status-warning' : 'bg-status-error'
-          ]"
+          :class="barClass"
           :style="{ width: `${score}%` }"
         ></div>
         <!-- Thresholds -->

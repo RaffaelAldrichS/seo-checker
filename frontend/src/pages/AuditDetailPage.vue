@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { onMounted, onUnmounted, computed, ref, watch } from 'vue';
 import { useRoute, useRouter } from 'vue-router';
-import { format } from 'date-fns';
 import { useAuditStore } from '../stores/auditStore';
+import { formatTimestamp } from '../utils/format';
 import ScoreDisplay from '../components/score/ScoreDisplay.vue';
 import AuditProgress from '../components/audit/AuditProgress.vue';
 import CoreWebVitalsChart, { type CvwMetrics } from '../components/chart/CoreWebVitalsChart.vue';
@@ -38,7 +38,7 @@ const isRunning = computed(() => audit.value?.status === 'pending' || audit.valu
 const headerId = computed(() => (audit.value ? audit.value.id.slice(0, 4).toUpperCase() : '····'));
 const headerStrategy = computed(() => (audit.value ? (audit.value.strategy === 'desktop' ? 'DESKTOP' : 'MOBILE') : ''));
 const headerDate = computed(() =>
-  audit.value ? format(new Date(audit.value.triggered_at), 'dd MMM yyyy · HH:mm:ss').toUpperCase() : '',
+  audit.value ? formatTimestamp(audit.value.triggered_at, true).toUpperCase() : '',
 );
 
 const cwvMetrics = computed<CvwMetrics>(() => ({

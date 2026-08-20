@@ -1,8 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue';
-import { format } from 'date-fns';
 import { SCORE_CATEGORIES, type ScorePoint, type ScoreCategory } from '../../utils/chartData';
-import { formatScore } from '../../utils/format';
+import { formatScore, formatShortDate, formatTimestamp } from '../../utils/format';
 
 const props = defineProps<{
   series: ScorePoint[][];
@@ -240,7 +239,7 @@ const ariaLabel = computed(() => {
             fill="#737C76"
             font-size="10"
           >
-            {{ format(new Date(t), 'dd MMM') }}
+            {{ formatShortDate(t) }}
           </text>
         </g>
 
@@ -298,12 +297,12 @@ const ariaLabel = computed(() => {
       <!-- Tooltip -->
       <div
         v-if="activeIndex !== null && activeTimestamp !== null"
-        class="absolute z-10 pointer-events-none border border-border-structural bg-surface-elevated rounded-lg px-3 py-2 shadow-[0_4px_16px_rgba(0,0,0,0.5)] -translate-x-1/2 -translate-y-[calc(100%+12px)]"
+        class="absolute z-10 pointer-events-none border border-border-structural bg-surface-elevated rounded-lg px-3 py-2 shadow-tooltip -translate-x-1/2 -translate-y-[calc(100%+12px)]"
         :style="{ left: `${hoverPct.x}%`, top: `${hoverPct.y}%` }"
         role="status"
       >
         <div class="text-[10px] font-mono text-text-muted mb-1.5 whitespace-nowrap">
-          {{ format(new Date(activeTimestamp), 'dd MMM yyyy · HH:mm') }}
+          {{ formatTimestamp(activeTimestamp) }}
         </div>
         <div class="flex flex-col gap-1">
           <div v-for="row in tooltipRows" :key="row.label" class="flex items-center justify-between gap-6 text-xs">
