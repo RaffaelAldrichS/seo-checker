@@ -119,7 +119,7 @@ const handleDelete = async () => {
           <BaseButton variant="secondary" @click="router.push(`/urls/${urlId}/history`)">
             History
           </BaseButton>
-          <BaseButton variant="danger" @click="isDeleteModalOpen = true" class="!px-3">
+          <BaseButton variant="danger" size="sm" @click="isDeleteModalOpen = true">
             <PhTrash class="w-4 h-4" />
           </BaseButton>
         </div>

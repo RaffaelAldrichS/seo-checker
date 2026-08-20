@@ -14,13 +14,15 @@ const PAD = { top: 16, right: 16, bottom: 32, left: 36 };
 type LineStyle = (typeof SCORE_CATEGORIES)[number]['lineStyle'];
 
 const STROKE_STYLES: Record<LineStyle, { width: number; dasharray: string; color: string }> = {
-  solid: { width: 2, dasharray: '', color: '#B8E986' },
-  dashed: { width: 1.5, dasharray: '6 4', color: '#F2F5F3' },
-  dotted: { width: 1.5, dasharray: '2 4', color: '#A4ADA7' },
-  thin: { width: 1, dasharray: '', color: '#A4ADA7' },
+  // Category visualization (DESIGN.md §3): differentiation via line style, not
+  // hue. Colors pull from theme variables so tokens stay single-source.
+  solid: { width: 2, dasharray: '', color: 'var(--color-brand)' },
+  dashed: { width: 1.5, dasharray: '6 4', color: 'var(--color-text-primary)' },
+  dotted: { width: 1.5, dasharray: '2 4', color: 'var(--color-text-secondary)' },
+  thin: { width: 1, dasharray: '', color: 'var(--color-text-secondary)' },
 };
 
-const FALLBACK_STYLE = { width: 1, dasharray: '', color: '#A4ADA7' };
+const FALLBACK_STYLE = { width: 1, dasharray: '', color: 'var(--color-text-secondary)' };
 
 function strokeStyleOf(cat: ScoreCategory | undefined) {
   return (cat ? STROKE_STYLES[cat.lineStyle] : undefined) ?? FALLBACK_STYLE;
@@ -80,8 +82,8 @@ const xTicks = computed(() => {
 });
 
 const THRESHOLDS = [
-  { value: 50, color: '#F07C67' },
-  { value: 90, color: '#E8C766' },
+  { value: 50, color: 'var(--color-status-error)' },
+  { value: 90, color: 'var(--color-status-warning)' },
 ];
 
 // --- tooltip ---
@@ -181,7 +183,7 @@ const ariaLabel = computed(() => {
       </div>
     </div>
 
-    <div v-if="!hasData" class="flex flex-col items-center justify-center py-16 border border-border-structural border-dashed rounded-xl bg-surface-primary">
+    <div v-if="!hasData" class="flex flex-col items-center justify-center py-16 border border-border-structural border-dashed rounded-panel bg-surface-primary">
       <div class="text-text-primary font-medium text-sm mb-1">NO AUDIT DATA IN RANGE</div>
       <div class="text-text-muted text-xs font-mono">Run audits to see the score trajectory.</div>
     </div>
@@ -202,10 +204,10 @@ const ariaLabel = computed(() => {
               :x2="WIDTH - PAD.right"
               :y1="y(t)"
               :y2="y(t)"
-              :stroke="t === 50 || t === 100 ? '#28302B' : '#1E2521'"
+              :stroke="t === 50 || t === 100 ? 'var(--color-border-structural)' : 'var(--color-border-subtle)'"
               stroke-width="1"
             />
-            <text :x="PAD.left - 8" :y="y(t) + 3" text-anchor="end" class="font-mono" fill="#737C76" font-size="10">
+            <text :x="PAD.left - 8" :y="y(t) + 3" text-anchor="end" class="font-mono" fill="var(--color-text-muted)" font-size="10">
               {{ t }}
             </text>
           </g>
@@ -236,7 +238,7 @@ const ariaLabel = computed(() => {
             :y="HEIGHT - 8"
             text-anchor="middle"
             class="font-mono"
-            fill="#737C76"
+            fill="var(--color-text-muted)"
             font-size="10"
           >
             {{ formatShortDate(t) }}
@@ -276,7 +278,7 @@ const ariaLabel = computed(() => {
             :cy="y(seriesOf(i)[activeIndex]?.value ?? 0)"
             r="3.5"
             :fill="strokeStyleOf(SCORE_CATEGORIES[i]).color"
-            stroke="#0B0F0D"
+            stroke="var(--color-canvas)"
             stroke-width="1.5"
           />
         </g>
@@ -297,11 +299,11 @@ const ariaLabel = computed(() => {
       <!-- Tooltip -->
       <div
         v-if="activeIndex !== null && activeTimestamp !== null"
-        class="absolute z-10 pointer-events-none border border-border-structural bg-surface-elevated rounded-lg px-3 py-2 shadow-tooltip -translate-x-1/2 -translate-y-[calc(100%+12px)]"
+        class="absolute z-(--z-dropdown) pointer-events-none border border-border-structural bg-surface-elevated rounded-control px-3 py-2 shadow-tooltip -translate-x-1/2 -translate-y-[calc(100%+12px)]"
         :style="{ left: `${hoverPct.x}%`, top: `${hoverPct.y}%` }"
         role="status"
       >
-        <div class="text-[10px] font-mono text-text-muted mb-1.5 whitespace-nowrap">
+        <div class="text-tech font-mono text-text-muted mb-1.5 whitespace-nowrap">
           {{ formatTimestamp(activeTimestamp) }}
         </div>
         <div class="flex flex-col gap-1">
@@ -318,7 +320,7 @@ const ariaLabel = computed(() => {
 <style scoped>
 .chart-line {
   opacity: 0;
-  animation: chart-fade-in 0.6s ease-out forwards;
+  animation: chart-fade-in var(--duration-chart) ease-out forwards;
 }
 
 @media (prefers-reduced-motion: reduce) {

@@ -28,13 +28,13 @@ const barClass = computed(() => scoreBarClass(props.score));
       <div class="flex-1 max-w-[120px] relative h-1 bg-surface-elevated rounded-full overflow-hidden">
         <div 
           v-if="score !== null"
-          class="absolute top-0 left-0 h-full rounded-full transition-all duration-500 ease-out"
+          class="absolute top-0 left-0 h-full rounded-full transition-[width] duration-(--duration-chart) ease-out"
           :class="barClass"
           :style="{ width: `${score}%` }"
         ></div>
         <!-- Thresholds -->
-        <div class="absolute top-0 left-[50%] w-px h-full bg-border-structural z-10"></div>
-        <div class="absolute top-0 left-[90%] w-px h-full bg-border-structural z-10"></div>
+        <div class="absolute top-0 left-[50%] w-px h-full bg-border-structural z-(--z-base)"></div>
+        <div class="absolute top-0 left-[90%] w-px h-full bg-border-structural z-(--z-base)"></div>
       </div>
     </div>
   </div>

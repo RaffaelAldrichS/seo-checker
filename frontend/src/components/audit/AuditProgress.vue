@@ -25,7 +25,7 @@ const statusText = computed(() => {
       <div class="text-xs text-text-muted font-mono mb-4">{{ statusText }}</div>
       
       <div class="h-1 w-full bg-surface-elevated overflow-hidden rounded-full relative">
-        <div class="absolute top-0 left-0 h-full w-1/3 bg-brand rounded-full animate-[slide_1.5s_ease-in-out_infinite]"></div>
+        <div class="absolute top-0 left-0 h-full w-1/3 bg-brand rounded-full animate-slide"></div>
       </div>
     </div>
     
@@ -37,14 +37,15 @@ const statusText = computed(() => {
     <div v-else-if="status === 'failed'" class="text-status-error text-sm font-mono flex flex-col items-center gap-4">
       AUDIT FAILED<br>
       <span class="text-text-muted mt-2 block">We couldn't complete this audit.</span>
-      <button @click="emit('retry')" class="text-xs px-3 py-1.5 border border-status-error rounded text-status-error hover:bg-status-error/10">Retry Audit</button>
+      <button @click="emit('retry')" class="text-xs px-3 py-1.5 border border-status-error rounded-control text-status-error hover:bg-status-error/10 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-status-error/50">Retry Audit</button>
     </div>
   </div>
 </template>
 
-<style scoped>
-@keyframes slide {
-  0% { transform: translateX(-100%); }
-  100% { transform: translateX(300%); }
+<style>
+@media (prefers-reduced-motion: reduce) {
+  .animate-slide {
+    animation: none;
+  }
 }
 </style>

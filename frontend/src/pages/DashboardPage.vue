@@ -156,13 +156,13 @@ const aggregateScore = computed(() => {
                   <div class="flex items-center justify-end gap-2" @click.stop>
                     <BaseButton 
                       variant="secondary" 
-                      class="!px-3 !py-1.5 !text-xs" 
+                      size="sm"
                       :disabled="runningUrlIds.has(url.id)"
                       @click="handleCheckNow(url.id)"
                     >
                       {{ runningUrlIds.has(url.id) ? 'Auditing...' : 'Check Now' }}
                     </BaseButton>
-                    <BaseButton variant="secondary" class="!px-3 !py-1.5 !text-xs" @click="router.push(`/urls/${url.id}/history`)">
+                    <BaseButton variant="secondary" size="sm" @click="router.push(`/urls/${url.id}/history`)">
                       <PhChartLine class="w-3.5 h-3.5" />
                       History
                     </BaseButton>

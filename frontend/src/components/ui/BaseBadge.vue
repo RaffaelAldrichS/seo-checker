@@ -2,7 +2,16 @@
 import { computed } from 'vue';
 
 const props = defineProps<{
-  status: 'GOOD' | 'NEEDS IMPROVEMENT' | 'POOR' | 'PENDING' | 'RUNNING' | 'COMPLETE' | 'FAILED' | string;
+  status:
+    | 'GOOD'
+    | 'WATCH'
+    | 'NEEDS IMPROVEMENT'
+    | 'POOR'
+    | 'PENDING'
+    | 'RUNNING'
+    | 'COMPLETE'
+    | 'FAILED'
+    | string;
 }>();
 
 const statusClasses = computed(() => {
@@ -17,7 +26,7 @@ const statusClasses = computed(() => {
 <template>
   <span 
     :class="[
-      'inline-flex items-center justify-center px-2 py-0.5 rounded-full text-[10px] font-mono font-medium border uppercase',
+      'inline-flex items-center justify-center px-2 py-0.5 rounded-full text-tech font-mono font-medium border uppercase',
       statusClasses
     ]"
   >

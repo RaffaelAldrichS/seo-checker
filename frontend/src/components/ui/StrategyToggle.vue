@@ -13,13 +13,13 @@ const OPTIONS: { value: DeviceStrategy; label: string }[] = [
 </script>
 
 <template>
-  <div class="flex items-center gap-1 border border-border-structural rounded-lg p-0.5" role="tablist" aria-label="Device strategy">
+  <div class="flex items-center gap-1 border border-border-structural rounded-control p-0.5" role="tablist" aria-label="Device strategy">
     <button
       v-for="opt in OPTIONS"
       :key="opt.value"
       role="tab"
       :aria-selected="modelValue === opt.value"
-      class="flex items-center gap-1.5 px-3 py-1.5 rounded-md text-xs font-mono transition-colors"
+      class="flex items-center gap-1.5 px-3 py-1.5 rounded-control text-xs font-mono transition-colors duration-(--duration-fast)"
       :class="modelValue === opt.value
         ? 'bg-surface-elevated border border-brand text-brand'
         : 'border border-transparent text-text-muted hover:text-text-primary'"

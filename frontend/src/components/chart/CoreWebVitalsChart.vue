@@ -56,17 +56,17 @@ const textColor: Record<string, string> = {
 </script>
 
 <template>
-  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-8 p-8 border border-border-structural rounded-xl bg-surface-primary">
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-x-10 gap-y-8 p-8 border border-border-structural rounded-panel bg-surface-primary">
     <div v-for="row in rows" :key="row.key" class="flex flex-col gap-2 min-w-0">
       <div class="flex items-baseline justify-between gap-3">
         <span class="text-xs font-mono text-text-muted uppercase tracking-wide">{{ row.label }}</span>
         <span class="text-xl font-mono leading-none" :class="textColor[row.status]">{{ row.format(row.value) }}</span>
       </div>
       <div class="relative h-1 bg-surface-elevated rounded-full overflow-hidden">
-        <div class="absolute top-0 left-0 h-full rounded-full transition-all duration-500 ease-out" :class="barColor[row.status]" :style="{ width: `${row.barPct}%` }"></div>
+        <div class="absolute top-0 left-0 h-full rounded-full transition-[width] duration-(--duration-chart) ease-out" :class="barColor[row.status]" :style="{ width: `${row.barPct}%` }"></div>
         <div class="absolute top-0 w-px h-full bg-border-structural" :style="{ left: `${row.poorPct}%` }" title="Poor threshold"></div>
       </div>
-      <span class="text-[10px] font-mono text-text-muted/70">
+      <span class="text-tech font-mono text-text-muted/70">
         {{ row.value === null ? '—' : `target ${row.format(row.good)}` }}
       </span>
     </div>
