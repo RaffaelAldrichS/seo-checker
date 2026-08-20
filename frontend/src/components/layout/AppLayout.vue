@@ -3,9 +3,9 @@ import AppSidebar from './AppSidebar.vue';
 </script>
 
 <template>
-  <div class="flex flex-col md:flex-row min-h-screen bg-canvas">
+  <div class="flex flex-col md:flex-row min-h-dvh bg-canvas">
     <AppSidebar />
-    <main class="flex-1 w-full max-w-full min-w-0 md:p-8 p-4">
+    <main class="flex-1 w-full max-w-full min-w-0 md:p-page p-page-mobile">
       <slot />
     </main>
   </div>

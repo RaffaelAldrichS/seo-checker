@@ -32,6 +32,12 @@
   --color-status-error: #F07C67;
   --color-status-neutral: #8B9490;
 
+  /* Layout spacing (DESIGN.md §5) */
+  --spacing-page: 2rem;
+  --spacing-page-mobile: 1rem;
+  --spacing-section: 1.5rem;
+  --spacing-gutter: 1rem;
+
   /* Radius (DESIGN.md §11) */
   --radius-control: 8px;
   --radius-panel: 12px;
