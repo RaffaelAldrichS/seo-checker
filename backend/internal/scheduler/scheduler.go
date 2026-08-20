@@ -9,10 +9,13 @@ import (
 	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/handlers"
 	"github.com/yourhandle/seo-checker/internal/models"
+	"github.com/yourhandle/seo-checker/internal/repository"
 	"gorm.io/gorm"
 )
 
 type Scheduler struct {
+	urlRepo       repository.URLRepository
+	auditRepo     repository.AuditRepository
 	db            *gorm.DB
 	jobChan       chan<- handlers.AuditJob
 	interval      time.Duration
@@ -23,12 +26,14 @@ type Scheduler struct {
 	stopOnce      sync.Once
 }
 
-func New(db *gorm.DB, jobChan chan<- handlers.AuditJob, interval time.Duration) *Scheduler {
+func New(urlRepo repository.URLRepository, auditRepo repository.AuditRepository, db *gorm.DB, jobChan chan<- handlers.AuditJob, interval time.Duration) *Scheduler {
 	return &Scheduler{
-		db:       db,
-		jobChan:  jobChan,
-		interval: interval,
-		done:     make(chan struct{}),
+		urlRepo:   urlRepo,
+		auditRepo: auditRepo,
+		db:        db,
+		jobChan:   jobChan,
+		interval:  interval,
+		done:      make(chan struct{}),
 	}
 }
 
@@ -64,29 +69,28 @@ func (s *Scheduler) Tick() {
 		return
 	}
 
-	var urls []models.URL
-	if err := s.db.Where("is_active = ? AND check_interval_minutes > 0", true).Find(&urls).Error; err != nil {
+	urls, err := s.urlRepo.ListActive()
+	if err != nil {
 		log.Printf("scheduler: failed to fetch URLs: %v", err)
 		return
 	}
 
-	// Fetch active runs (pending/running) to prevent double scheduling
-	var activeRuns []models.AuditRun
-	if err := s.db.Where("status IN ?", []string{"pending", "running"}).Find(&activeRuns).Error; err != nil {
+	// Fetch active runs (pending/running) to prevent double scheduling. A URL
+	// is only skipped once *both* strategies are already queued or running, so
+	// a pending mobile run doesn't starve the desktop one (and vice versa).
+	activeRuns, err := s.auditRepo.ListActive()
+	if err != nil {
 		log.Printf("scheduler: failed to fetch active audit runs: %v", err)
 		return
 	}
 
-	activeMap := make(map[uuid.UUID]bool)
+	activeMap := make(map[string]bool)
 	for _, r := range activeRuns {
-		activeMap[r.URLID] = true
+		activeMap[activeKey(r.URLID, r.Strategy)] = true
 	}
 
 	now := time.Now()
 	for _, u := range urls {
-		if activeMap[u.ID] {
-			continue // skip, already in queue/running
-		}
 
 		due := false
 		if u.LastAuditAt == nil {
@@ -99,11 +103,24 @@ func (s *Scheduler) Tick() {
 		}
 
 		if due {
-			s.enqueueJob(u)
+			for _, strategy := range handlers.AuditStrategies {
+				if activeMap[activeKey(u.ID, strategy)] {
+					continue // already queued/running for this strategy
+				}
+				s.enqueueJob(u, strategy)
+			}
 		}
 	}
 
 	s.pruneIfDue(now)
+}
+
+// activeKey uniquely identifies an in-flight slot per (url, strategy).
+func activeKey(urlID uuid.UUID, strategy string) string {
+	if strategy == "" {
+		strategy = "mobile"
+	}
+	return urlID.String() + "|" + strategy
 }
 
 const pruneCheckInterval = 24 * time.Hour
@@ -129,17 +146,18 @@ func (s *Scheduler) pruneIfDue(now time.Time) {
 	}
 }
 
-func (s *Scheduler) enqueueJob(u models.URL) {
+func (s *Scheduler) enqueueJob(u models.URL, strategy string) {
 	// Create pending AuditRun record
 	auditRun := models.AuditRun{
 		ID:          uuid.New(),
 		URLID:       u.ID,
 		TriggeredAt: time.Now(),
+		Strategy:    strategy,
 		Status:      "pending",
 		Source:      "api", // "api" means scheduled/system triggered
 	}
 
-	if err := s.db.Create(&auditRun).Error; err != nil {
+	if err := s.auditRepo.Create(&auditRun); err != nil {
 		// A concurrent manual trigger may have already created an in-flight
 		// run; the DB constraint decided, so just skip silently.
 		if database.IsUniqueViolation(err) {
@@ -155,6 +173,7 @@ func (s *Scheduler) enqueueJob(u models.URL) {
 		AuditRunID: auditRun.ID,
 		URLID:      u.ID,
 		URL:        u.URL,
+		Strategy:   auditRun.Strategy,
 	}:
 		// Successfully enqueued
 		log.Printf("scheduler: enqueued scheduled job for URL %s (%s)", u.URL, u.ID)
@@ -162,7 +181,7 @@ func (s *Scheduler) enqueueJob(u models.URL) {
 		// Job queue is full, mark job as failed
 		log.Printf("scheduler: job channel is full, marking job %s as failed", auditRun.ID)
 		errMsg := "Queue is full"
-		s.db.Model(&models.AuditRun{}).Where("id = ?", auditRun.ID).Updates(models.AuditRun{
+		s.auditRepo.Update(auditRun.ID, models.AuditRun{
 			Status:       "failed",
 			ErrorMessage: &errMsg,
 		})

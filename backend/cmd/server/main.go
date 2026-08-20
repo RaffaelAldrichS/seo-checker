@@ -16,6 +16,7 @@ import (
 	"github.com/yourhandle/seo-checker/internal/config"
 	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/handlers"
+	"github.com/yourhandle/seo-checker/internal/repository"
 	"github.com/yourhandle/seo-checker/internal/scheduler"
 	"github.com/yourhandle/seo-checker/internal/services"
 )
@@ -63,6 +64,10 @@ func main() {
 		log.Fatalf("Failed to apply migrations: %v", err)
 	}
 
+	// Setup Repositories
+	urlRepo := repository.NewURLRepository(db)
+	auditRepo := repository.NewAuditRepository(db)
+
 	// Setup Services
 	psiService := services.NewPSIService(cfg.PSIAPIKey)
 
@@ -79,11 +84,11 @@ func main() {
 	defer cancel()
 
 	// Start Job Worker
-	go handlers.StartAuditWorker(ctx, db, psiService, jobChan, cfg.WorkerConcurrency)
+	go handlers.StartAuditWorker(ctx, auditRepo, urlRepo, psiService, jobChan, cfg.WorkerConcurrency)
 
 	// Setup Handlers
-	urlHandler := handlers.NewURLHandler(db)
-	auditHandler := handlers.NewAuditHandler(db, psiService, jobChan)
+	urlHandler := handlers.NewURLHandler(urlRepo)
+	auditHandler := handlers.NewAuditHandler(auditRepo, urlRepo, psiService, jobChan)
 
 	// Setup Router
 	router := gin.Default()
@@ -97,9 +102,24 @@ func main() {
 
 	// Routes
 	router.GET("/health", func(c *gin.Context) {
-		if err := db.Exec("SELECT 1").Error; err != nil {
-			slog.Error("health check failed", "error", err)
-			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unhealthy"})
+		// Short timeout for external dependency checks
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		dbErr := db.WithContext(ctx).Exec("SELECT 1").Error
+		psiErr := psiService.CheckAPI(ctx)
+
+		if dbErr != nil || psiErr != nil {
+			details := gin.H{}
+			if dbErr != nil {
+				slog.Error("health check: db unreachable", "error", dbErr)
+				details["database"] = "unhealthy"
+			}
+			if psiErr != nil {
+				slog.Error("health check: psi api unreachable", "error", psiErr)
+				details["psi_api"] = "unhealthy"
+			}
+			c.JSON(http.StatusServiceUnavailable, gin.H{"status": "unhealthy", "dependencies": details})
 			return
 		}
 		c.JSON(http.StatusOK, gin.H{"status": "ok"})
@@ -129,7 +149,7 @@ func main() {
 
 	// Setup Job Scheduler
 	// The scheduler finds due URLs and enqueues them into jobChan
-	appScheduler := scheduler.New(db, jobChan, 1*time.Minute)
+	appScheduler := scheduler.New(urlRepo, auditRepo, db, jobChan, 1*time.Minute)
 	appScheduler.SetRetentionDays(cfg.RetentionDays)
 	appScheduler.Start()
 	slog.Info("scheduler started", "tick_interval", "1m", "retention_days", cfg.RetentionDays)

@@ -8,15 +8,16 @@ import (
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
 	"github.com/yourhandle/seo-checker/internal/models"
+	"github.com/yourhandle/seo-checker/internal/repository"
 	"gorm.io/gorm"
 )
 
 type URLHandler struct {
-	db *gorm.DB
+	repo repository.URLRepository
 }
 
-func NewURLHandler(db *gorm.DB) *URLHandler {
-	return &URLHandler{db: db}
+func NewURLHandler(repo repository.URLRepository) *URLHandler {
+	return &URLHandler{repo: repo}
 }
 
 type CreateURLRequest struct {
@@ -57,7 +58,7 @@ func (h *URLHandler) Create(c *gin.Context) {
 		IsActive:             true,
 	}
 
-	if err := h.db.Create(&newURL).Error; err != nil {
+	if err := h.repo.Create(&newURL); err != nil {
 		SendDBError(c, err)
 		return
 	}
@@ -66,8 +67,8 @@ func (h *URLHandler) Create(c *gin.Context) {
 }
 
 func (h *URLHandler) List(c *gin.Context) {
-	var urls []models.URL
-	if err := h.db.Order("created_at desc").Find(&urls).Error; err != nil {
+	urls, err := h.repo.List()
+	if err != nil {
 		SendDBError(c, err)
 		return
 	}
@@ -75,36 +76,6 @@ func (h *URLHandler) List(c *gin.Context) {
 	if len(urls) == 0 {
 		c.JSON(http.StatusOK, []models.URL{})
 		return
-	}
-
-	urlIDs := make([]uuid.UUID, len(urls))
-	for i, u := range urls {
-		urlIDs[i] = u.ID
-	}
-
-	var lastRuns []models.AuditRun
-	// Use DISTINCT ON for Postgres to fetch the latest 'done' run for each URL
-	// This is a single efficient query to solve the N+1 problem.
-	if err := h.db.Raw(`
-		SELECT DISTINCT ON (url_id) *
-		FROM audit_runs
-		WHERE url_id IN ? AND status = 'done'
-		ORDER BY url_id, triggered_at DESC
-	`, urlIDs).Scan(&lastRuns).Error; err != nil {
-		SendDBError(c, err)
-		return
-	}
-
-	lastRunMap := make(map[uuid.UUID]models.AuditRun, len(lastRuns))
-	for _, run := range lastRuns {
-		lastRunMap[run.URLID] = run
-	}
-
-	// Attach the latest run to each URL
-	for i := range urls {
-		if run, ok := lastRunMap[urls[i].ID]; ok {
-			urls[i].AuditRuns = []models.AuditRun{run}
-		}
 	}
 
 	c.JSON(http.StatusOK, urls)
@@ -118,8 +89,8 @@ func (h *URLHandler) Get(c *gin.Context) {
 		return
 	}
 
-	var urlObj models.URL
-	if err := h.db.First(&urlObj, "id = ?", id).Error; err != nil {
+	urlObj, err := h.repo.GetByID(id)
+	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
 		} else {
@@ -145,8 +116,8 @@ func (h *URLHandler) Update(c *gin.Context) {
 		return
 	}
 
-	var urlObj models.URL
-	if err := h.db.First(&urlObj, "id = ?", id).Error; err != nil {
+	urlObj, err := h.repo.GetByID(id)
+	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
 		} else {
@@ -165,7 +136,7 @@ func (h *URLHandler) Update(c *gin.Context) {
 	urlObj.IsActive = *req.IsActive
 	urlObj.UpdatedAt = time.Now()
 
-	if err := h.db.Save(&urlObj).Error; err != nil {
+	if err := h.repo.Update(urlObj); err != nil {
 		SendDBError(c, err)
 		return
 	}
@@ -181,8 +152,8 @@ func (h *URLHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	var urlObj models.URL
-	if err := h.db.First(&urlObj, "id = ?", id).Error; err != nil {
+	urlObj, err := h.repo.GetByID(id)
+	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
 		} else {
@@ -191,7 +162,7 @@ func (h *URLHandler) Delete(c *gin.Context) {
 		return
 	}
 
-	if err := h.db.Delete(&urlObj).Error; err != nil {
+	if err := h.repo.Delete(urlObj); err != nil {
 		SendDBError(c, err)
 		return
 	}

@@ -17,6 +17,7 @@ import (
 	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/handlers"
 	"github.com/yourhandle/seo-checker/internal/models"
+	"github.com/yourhandle/seo-checker/internal/repository"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
@@ -34,12 +35,20 @@ func (m *mockPSIService) RunAudit(ctx context.Context, targetURL string, strateg
 	}, nil
 }
 
+func (m *mockPSIService) CheckAPI(ctx context.Context) error {
+	return nil
+}
+
 // panicPSIService panics so we can verify the worker recovers and marks the
 // run as failed instead of leaving it stuck in-flight forever.
 type panicPSIService struct{}
 
 func (m *panicPSIService) RunAudit(ctx context.Context, targetURL string, strategy string) (*models.AuditRun, error) {
 	panic("mock psi panic")
+}
+
+func (m *panicPSIService) CheckAPI(ctx context.Context) error {
+	return nil
 }
 
 func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, chan handlers.AuditJob, func()) {
@@ -68,8 +77,11 @@ func setupTestRouter(t *testing.T) (*gin.Engine, *gorm.DB, chan handlers.AuditJo
 	jobChan := make(chan handlers.AuditJob, 50)
 	psiService := &mockPSIService{}
 
-	urlHandler := handlers.NewURLHandler(db)
-	auditHandler := handlers.NewAuditHandler(db, psiService, jobChan)
+	urlRepo := repository.NewURLRepository(db)
+	auditRepo := repository.NewAuditRepository(db)
+
+	urlHandler := handlers.NewURLHandler(urlRepo)
+	auditHandler := handlers.NewAuditHandler(auditRepo, urlRepo, psiService, jobChan)
 
 	api := router.Group("/api/v1")
 	{
@@ -226,23 +238,36 @@ func TestAuditHandlers(t *testing.T) {
 			t.Fatalf("expected 202, got %d", w.Code)
 		}
 
-		var run models.AuditRun
-		if err := json.Unmarshal(w.Body.Bytes(), &run); err != nil {
+		var runs []models.AuditRun
+		if err := json.Unmarshal(w.Body.Bytes(), &runs); err != nil {
 			t.Fatal(err)
 		}
-		if run.Status != "pending" {
-			t.Errorf("expected status 'pending', got '%s'", run.Status)
+		if len(runs) != 2 {
+			t.Fatalf("expected 2 runs (mobile + desktop), got %d", len(runs))
 		}
-		auditID = run.ID
+		if runs[0].Status != "pending" {
+			t.Errorf("expected status 'pending', got '%s'", runs[0].Status)
+		}
+		auditID = runs[0].ID
 
-		// Ensure job was sent to channel
-		select {
-		case job := <-jobChan:
-			if job.URLID != testURL.ID || job.AuditRunID != auditID {
-				t.Errorf("mismatch job payload")
+		// Strategies are mobile + desktop, one job each
+		strats := map[string]bool{}
+		for i := 0; i < 2; i++ {
+			select {
+			case job := <-jobChan:
+				if job.URLID != testURL.ID {
+					t.Errorf("mismatch job payload")
+				}
+				if job.Strategy == "" {
+					t.Error("job strategy must not be empty")
+				}
+				strats[job.Strategy] = true
+			case <-time.After(1 * time.Second):
+				t.Fatal("job not received in channel")
 			}
-		case <-time.After(1 * time.Second):
-			t.Error("job not received in channel")
+		}
+		if !strats["mobile"] || !strats["desktop"] {
+			t.Errorf("expected both mobile and desktop jobs, got %v", strats)
 		}
 	})
 
@@ -258,8 +283,8 @@ func TestAuditHandlers(t *testing.T) {
 
 		var runs []models.AuditRun
 		json.Unmarshal(w.Body.Bytes(), &runs)
-		if len(runs) != 1 {
-			t.Errorf("expected 1 run, got %d", len(runs))
+		if len(runs) != 2 {
+			t.Errorf("expected 2 runs, got %d", len(runs))
 		}
 	})
 
@@ -278,13 +303,16 @@ func TestAuditHandlers(t *testing.T) {
 		if run.ID != auditID {
 			t.Errorf("mismatch audit id")
 		}
+		if run.Strategy == "" {
+			t.Error("audit detail must include strategy")
+		}
 	})
 
 	// 4. Duplicate trigger while an audit is pending/running is rejected
 	t.Run("Duplicate Trigger Rejected", func(t *testing.T) {
-		// Force the previous run into a running state so the dedup guard trips.
+		// Force all in-flight runs into a running state so the dedup guard trips.
 		if err := db.Model(&models.AuditRun{}).
-			Where("id = ?", auditID).
+			Where("url_id = ?", testURL.ID).
 			Update("status", "running").Error; err != nil {
 			t.Fatal(err)
 		}
@@ -377,9 +405,12 @@ func TestWorkerRecoversFromPanic(t *testing.T) {
 	_, db, jobChan, cleanup := setupTestRouter(t)
 	defer cleanup()
 
+	urlRepo := repository.NewURLRepository(db)
+	auditRepo := repository.NewAuditRepository(db)
+
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	go handlers.StartAuditWorker(ctx, db, &panicPSIService{}, jobChan, 1)
+	go handlers.StartAuditWorker(ctx, auditRepo, urlRepo, &panicPSIService{}, jobChan, 1)
 
 	u := models.URL{
 		ID:                   uuid.New(),
@@ -443,8 +474,10 @@ func TestDBErrorsDoNotLeakInternalDetails(t *testing.T) {
 
 	gin.SetMode(gin.TestMode)
 	router := gin.Default()
-	urlHandler := handlers.NewURLHandler(db)
-	auditHandler := handlers.NewAuditHandler(db, &mockPSIService{}, make(chan handlers.AuditJob))
+	urlRepo := repository.NewURLRepository(db)
+	auditRepo := repository.NewAuditRepository(db)
+	urlHandler := handlers.NewURLHandler(urlRepo)
+	auditHandler := handlers.NewAuditHandler(auditRepo, urlRepo, &mockPSIService{}, make(chan handlers.AuditJob))
 	router.POST("/api/v1/urls", urlHandler.Create)
 	router.GET("/api/v1/urls", urlHandler.List)
 	router.POST("/api/v1/urls/:id/audits", auditHandler.TriggerAudit)

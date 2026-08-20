@@ -13,7 +13,7 @@ db-down:
 	docker compose down
 
 test-backend:
-	cd backend && go test ./... -v
+	cd backend && go test ./... -v -p 1
 
 smoke:
 	bash scripts/smoke-test.sh

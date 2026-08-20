@@ -31,10 +31,11 @@ URL_ID=$(printf '%s' "$RESP" | sed -E 's/.*"id":"([^"]+)".*/\1/')
 [ -n "$URL_ID" ] || { echo "smoke FAIL: could not parse url id"; exit 1; }
 echo "  url_id=$URL_ID"
 
-echo "==> [3/5] trigger audit"
+echo "==> [3/5] trigger audit (mobile + desktop)"
 AUDIT=$(curl -fsS -X POST "$API/urls/$URL_ID/audits" "${AUTH_ARGS[@]}")
-AUDIT_ID=$(printf '%s' "$AUDIT" | sed -E 's/.*"id":"([^"]+)".*/\1/')
-STATUS=$(printf '%s' "$AUDIT" | sed -E 's/.*"status":"([^"]+)".*/\1/')
+# Trigger now returns an array of two runs (mobile, desktop); poll the first.
+AUDIT_ID=$(printf '%s' "$AUDIT" | grep -oE '"id":"[^"]+"' | head -1 | sed -E 's/.*:"([^"]+)"/\1/')
+STATUS=$(printf '%s' "$AUDIT" | grep -oE '"status":"[^"]+"' | head -1 | sed -E 's/.*:"([^"]+)"/\1/')
 [ -n "$AUDIT_ID" ] || { echo "smoke FAIL: could not parse audit id"; exit 1; }
 echo "  audit_id=$AUDIT_ID status=$STATUS"
 

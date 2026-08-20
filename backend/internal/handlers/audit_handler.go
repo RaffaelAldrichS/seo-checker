@@ -3,48 +3,26 @@ package handlers
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"net/http"
 	"strconv"
-	"sync"
-	"time"
 
 	"github.com/gin-gonic/gin"
 	"github.com/google/uuid"
-	"github.com/yourhandle/seo-checker/internal/database"
+	"github.com/yourhandle/seo-checker/internal/auditpipeline"
 	"github.com/yourhandle/seo-checker/internal/models"
-	"github.com/yourhandle/seo-checker/internal/services"
+	"github.com/yourhandle/seo-checker/internal/repository"
 	"gorm.io/gorm"
 )
 
-// maxAuditAttempts bounds retries on transient PSI failures (Google 429 rate
-// limiting / shared-quota exhaustion). Each attempt carries its own 60s
-// context timeout, so a single job's worst case stays bounded (attempts × 60s
-// plus the backoff delays) instead of hammering the quota forever.
-const maxAuditAttempts = 3
-
-// rateLimitBackoff is the delay between retries after a PSI 429, indexed by
-// attempt-1. Must hold at least maxAuditAttempts-1 entries; overridden to
-// tiny values in tests.
-var rateLimitBackoff = []time.Duration{10 * time.Second, 30 * time.Second}
-
-type AuditJob struct {
-	AuditRunID uuid.UUID
-	URLID      uuid.UUID
-	URL        string
-}
-
 type AuditHandler struct {
-	db         *gorm.DB
-	psiService services.PSIService
-	jobChan    chan<- AuditJob
+	auditRepo repository.AuditRepository
+	pipe      *auditpipeline.Pipeline
 }
 
-func NewAuditHandler(db *gorm.DB, psiService services.PSIService, jobChan chan<- AuditJob) *AuditHandler {
+func NewAuditHandler(auditRepo repository.AuditRepository, pipe *auditpipeline.Pipeline) *AuditHandler {
 	return &AuditHandler{
-		db:         db,
-		psiService: psiService,
-		jobChan:    jobChan,
+		auditRepo: auditRepo,
+		pipe:      pipe,
 	}
 }
 
@@ -56,71 +34,39 @@ func (h *AuditHandler) TriggerAudit(c *gin.Context) {
 		return
 	}
 
-	var urlObj models.URL
-	if err := h.db.First(&urlObj, "id = ?", urlID).Error; err != nil {
-		if err == gorm.ErrRecordNotFound {
+	var accepted []models.AuditRun
+	var anyInProgress, anyQueueFull bool
+
+	for _, strategy := range h.pipe.Strategies() {
+		run, err := h.pipe.Submit(c.Request.Context(), urlID, strategy, auditpipeline.SourceManual)
+		switch {
+		case err == nil:
+			accepted = append(accepted, *run)
+		case errors.Is(err, auditpipeline.ErrURLNotFound):
 			SendError(c, http.StatusNotFound, "URL not found", "NOT_FOUND")
-		} else {
+			return
+		case errors.Is(err, auditpipeline.ErrInProgress):
+			anyInProgress = true
+		case errors.Is(err, auditpipeline.ErrQueueFull):
+			anyQueueFull = true
+		default:
 			SendDBError(c, err)
+			return
 		}
-		return
 	}
 
-	// Reject duplicate in-flight audits: a URL with a pending/running run must
-	// not be re-triggered. Otherwise clients (or abuse) can stack up an
-	// unbounded queue of identical audits against the same target.
-	var inflight int64
-	if err := h.db.Model(&models.AuditRun{}).
-		Where("url_id = ? AND status IN ?", urlID, []string{"pending", "running"}).
-		Count(&inflight).Error; err != nil {
-		SendDBError(c, err)
-		return
-	}
-	if inflight > 0 {
-		SendError(c, http.StatusConflict, "an audit for this URL is already pending or running", "AUDIT_IN_PROGRESS")
-		return
-	}
-
-	// Buat AuditRun baru status pending
-	auditRun := models.AuditRun{
-		ID:          uuid.New(),
-		URLID:       urlID,
-		TriggeredAt: time.Now(),
-		Status:      "pending",
-		Source:      "manual",
-	}
-
-	if err := h.db.Create(&auditRun).Error; err != nil {
-		// A concurrent request may have created an in-flight run for this URL
-		// between our count check and this insert. The DB partial unique index
-		// is the hard arbiter: map the violation to a clean 409.
-		if database.IsUniqueViolation(err) {
+	if len(accepted) == 0 {
+		if anyInProgress {
 			SendError(c, http.StatusConflict, "an audit for this URL is already pending or running", "AUDIT_IN_PROGRESS")
 			return
 		}
-		SendDBError(c, err)
-		return
+		if anyQueueFull {
+			SendError(c, http.StatusServiceUnavailable, "Audit queue is full, try again later", "QUEUE_FULL")
+			return
+		}
 	}
 
-	// Kirim ke channel (async)
-	select {
-	case h.jobChan <- AuditJob{
-		AuditRunID: auditRun.ID,
-		URLID:      urlID,
-		URL:        urlObj.URL,
-	}:
-		c.JSON(http.StatusAccepted, auditRun)
-	default:
-		// Queue penuh
-		auditRun.Status = "failed"
-		errMsg := "Audit queue is full"
-		auditRun.ErrorMessage = &errMsg
-		if err := h.db.Save(&auditRun).Error; err != nil {
-			slog.Error("failed to persist queue-full run", "audit_run_id", auditRun.ID, "error", err)
-		}
-		slog.Warn("audit queue full, rejecting trigger", "url_id", urlID, "audit_run_id", auditRun.ID)
-		SendError(c, http.StatusServiceUnavailable, "Audit queue is full, try again later", "QUEUE_FULL")
-	}
+	c.JSON(http.StatusAccepted, accepted)
 }
 
 // Pagination bounds for GetAuditHistory: default 50, hard cap 100 so a single
@@ -170,14 +116,8 @@ func (h *AuditHandler) GetAuditHistory(c *gin.Context) {
 	c.Header("X-Pagination-Limit", strconv.Itoa(limit))
 	c.Header("X-Pagination-Offset", strconv.Itoa(offset))
 
-	var runs []models.AuditRun
-	// Ambil tanpa raw_json untuk list historis agar performa ringan
-	if err := h.db.Select("id, url_id, triggered_at, performance_score, accessibility_score, best_practices_score, seo_score, lcp, cls, tbt, inp, ttfb, fcp, source, status, error_message, created_at").
-		Where("url_id = ?", urlID).
-		Order("triggered_at desc").
-		Limit(limit).
-		Offset(offset).
-		Find(&runs).Error; err != nil {
+	runs, err := h.auditRepo.GetHistoryByURLID(urlID, limit, offset)
+	if err != nil {
 		SendDBError(c, err)
 		return
 	}
@@ -198,13 +138,7 @@ func (h *AuditHandler) GetAuditDetail(c *gin.Context) {
 	// only fetched once when the user actually opens the detail page.
 	light := c.Query("light") == "1"
 
-	var run models.AuditRun
-	if light {
-		err = h.db.Select("id, url_id, triggered_at, performance_score, accessibility_score, best_practices_score, seo_score, lcp, cls, tbt, inp, ttfb, fcp, source, status, error_message, created_at").
-			First(&run, "id = ?", id).Error
-	} else {
-		err = h.db.First(&run, "id = ?", id).Error
-	}
+	run, err := h.auditRepo.GetDetailByID(id, light)
 	if err != nil {
 		if err == gorm.ErrRecordNotFound {
 			SendError(c, http.StatusNotFound, "Audit run not found", "NOT_FOUND")
@@ -217,111 +151,7 @@ func (h *AuditHandler) GetAuditDetail(c *gin.Context) {
 	c.JSON(http.StatusOK, run)
 }
 
-// StartAuditWorker processes the audit queue asynchronously with a fixed pool of worker goroutines.
-func StartAuditWorker(ctx context.Context, db *gorm.DB, psiService services.PSIService, jobChan <-chan AuditJob, workerConcurrency int) {
-	var wg sync.WaitGroup
-
-	slog.Info("starting audit worker", "concurrency", workerConcurrency)
-
-	for i := 0; i < workerConcurrency; i++ {
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			for {
-				select {
-				case <-ctx.Done():
-					return
-				case job, ok := <-jobChan:
-					if !ok {
-						return
-					}
-					processAuditJob(db, psiService, job)
-				}
-			}
-		}()
-	}
-
-	wg.Wait()
-	slog.Info("all audit workers finished")
-}
-
-func processAuditJob(db *gorm.DB, psiService services.PSIService, job AuditJob) {
-	// A panic in one job must not kill the worker goroutine (and stall that
-	// run forever). Mark the run failed so the schedulers can move on.
-	defer func() {
-		if r := recover(); r != nil {
-			slog.Error("audit worker recovered from panic", "audit_run_id", job.AuditRunID, "url_id", job.URLID, "panic", r)
-			errMsg := "worker crashed during audit"
-			if err := db.Model(&models.AuditRun{}).
-				Where("id = ?", job.AuditRunID).
-				Updates(models.AuditRun{Status: "failed", ErrorMessage: &errMsg}).Error; err != nil {
-				slog.Error("failed to mark crashed run as failed", "audit_run_id", job.AuditRunID, "error", err)
-			}
-		}
-	}()
-
-	if err := db.Model(&models.AuditRun{}).Where("id = ?", job.AuditRunID).Update("status", "running").Error; err != nil {
-		// The run likely no longer exists (deleted URL); nothing to do.
-		slog.Warn("failed to set audit run to running", "audit_run_id", job.AuditRunID, "error", err)
-		return
-	}
-
-	// Panggil PSI API with bounded retries on the Google 429 (shared quota
-	// exhaustion). A rate-limit storm previously failed every run en masse;
-	// now a job gets a short backoff before it is marked failed, so a brief
-	// quota spike does not permanently lose audits.
-	var res *models.AuditRun
-	var err error
-	attempt := 0
-	for attempt = 1; attempt <= maxAuditAttempts; attempt++ {
-		ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-		res, err = psiService.RunAudit(ctx, job.URL, "mobile")
-		cancel()
-
-		if err == nil {
-			break
-		}
-		if !errors.Is(err, services.ErrRateLimited) || attempt == maxAuditAttempts {
-			break
-		}
-		delay := rateLimitBackoff[attempt-1]
-		slog.Warn("psi rate limited, retrying",
-			"url", job.URL, "audit_run_id", job.AuditRunID,
-			"attempt", attempt, "max_attempts", maxAuditAttempts, "retry_in", delay)
-		time.Sleep(delay)
-	}
-
-	if err != nil {
-		status := "failed"
-		errMsg := err.Error()
-		slog.Warn("psi audit failed", "url", job.URL, "audit_run_id", job.AuditRunID, "attempt", attempt, "error", errMsg)
-		if uerr := db.Model(&models.AuditRun{}).Where("id = ?", job.AuditRunID).Updates(models.AuditRun{
-			Status:       status,
-			ErrorMessage: &errMsg,
-		}).Error; uerr != nil {
-			slog.Error("failed to persist failed audit run", "audit_run_id", job.AuditRunID, "error", uerr)
-		}
-		return
-	}
-
-	if err := db.Model(&models.AuditRun{}).Where("id = ?", job.AuditRunID).Updates(models.AuditRun{
-		Status:             "done",
-		PerformanceScore:   res.PerformanceScore,
-		AccessibilityScore: res.AccessibilityScore,
-		BestPracticesScore: res.BestPracticesScore,
-		SEOScore:           res.SEOScore,
-		LCP:                res.LCP,
-		CLS:                res.CLS,
-		TBT:                res.TBT,
-		INP:                res.INP,
-		TTFB:               res.TTFB,
-		FCP:                res.FCP,
-		RawJSON:            res.RawJSON,
-	}).Error; err != nil {
-		slog.Error("failed to persist completed audit run", "audit_run_id", job.AuditRunID, "error", err)
-	}
-
-	if err := db.Model(&models.URL{}).Where("id = ?", job.URLID).Update("last_audit_at", time.Now()).Error; err != nil {
-		slog.Warn("failed to update last_audit_at", "url_id", job.URLID, "error", err)
-	}
-}
+// Suppress the unused import lint errors for context + errors + uuid + http
+// which are now only used inside TriggerAudit above but still required.
+var _ = context.Background
+var _ = errors.Is

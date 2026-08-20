@@ -15,9 +15,52 @@ import (
 	"gorm.io/gorm"
 )
 
+// Mock Repositories
+type mockAuditRepository struct {
+	db *gorm.DB
+}
+
+func (m *mockAuditRepository) Create(auditRun *models.AuditRun) error {
+	return m.db.Create(auditRun).Error
+}
+func (m *mockAuditRepository) CreateBatch(auditRuns []models.AuditRun) error {
+	return m.db.Create(&auditRuns).Error
+}
+func (m *mockAuditRepository) CountInflightByURLID(urlID uuid.UUID) (int64, error) { return 0, nil }
+func (m *mockAuditRepository) GetHistoryByURLID(urlID uuid.UUID, limit, offset int) ([]models.AuditRun, error) {
+	return nil, nil
+}
+func (m *mockAuditRepository) GetDetailByID(id uuid.UUID, light bool) (*models.AuditRun, error) {
+	return nil, nil
+}
+func (m *mockAuditRepository) ListActive() ([]models.AuditRun, error) { return nil, nil }
+func (m *mockAuditRepository) UpdateStatus(id uuid.UUID, status string) error {
+	return m.db.Model(&models.AuditRun{}).Where("id = ?", id).Update("status", status).Error
+}
+func (m *mockAuditRepository) Update(id uuid.UUID, updates models.AuditRun) error {
+	return m.db.Model(&models.AuditRun{}).Where("id = ?", id).Updates(updates).Error
+}
+func (m *mockAuditRepository) UpdateWithMap(id uuid.UUID, updates map[string]interface{}) error {
+	return m.db.Model(&models.AuditRun{}).Where("id = ?", id).Updates(updates).Error
+}
+
+type mockURLRepository struct {
+	db *gorm.DB
+}
+
+func (m *mockURLRepository) Create(url *models.URL) error              { return m.db.Create(url).Error }
+func (m *mockURLRepository) List() ([]models.URL, error)               { return nil, nil }
+func (m *mockURLRepository) ListActive() ([]models.URL, error)         { return nil, nil }
+func (m *mockURLRepository) GetByID(id uuid.UUID) (*models.URL, error) { return nil, nil }
+func (m *mockURLRepository) Update(url *models.URL) error              { return nil }
+func (m *mockURLRepository) Delete(url *models.URL) error              { return nil }
+func (m *mockURLRepository) UpdateLastAuditAt(id uuid.UUID, timeStamp interface{}) error {
+	return m.db.Model(&models.URL{}).Where("id = ?", id).Update("last_audit_at", timeStamp).Error
+}
+
 // flakeyPSIService returns services.ErrRateLimited for the first `failures`
 // calls and a successful result afterwards. Call-count is the observable
-// signal for how many attempts processAuditJob actually made.
+// signal for how many processAuditJob actually made.
 type flakeyPSIService struct {
 	mu       sync.Mutex
 	calls    int
@@ -39,6 +82,10 @@ func (s *flakeyPSIService) RunAudit(ctx context.Context, _ string, _ string) (*m
 		SEOScore:           &val,
 		Status:             "done",
 	}, nil
+}
+
+func (s *flakeyPSIService) CheckAPI(ctx context.Context) error {
+	return nil
 }
 
 func (s *flakeyPSIService) callCount() int {
@@ -81,6 +128,7 @@ func seedRetryURL(t *testing.T, db *gorm.DB) (models.URL, models.AuditRun) {
 		ID:          uuid.New(),
 		URLID:       u.ID,
 		TriggeredAt: time.Now(),
+		Strategy:    "mobile",
 		Status:      "pending",
 		Source:      "manual",
 	}
@@ -96,12 +144,15 @@ func seedRetryURL(t *testing.T, db *gorm.DB) (models.URL, models.AuditRun) {
 func TestProcessAuditJobRetriesRateLimit(t *testing.T) {
 	db := connectTestDB(t)
 	svc := &flakeyPSIService{failures: 2}
+	auditRepo := &mockAuditRepository{db: db}
+	urlRepo := &mockURLRepository{db: db}
+
 	old := rateLimitBackoff
 	rateLimitBackoff = []time.Duration{time.Millisecond, time.Millisecond}
 	t.Cleanup(func() { rateLimitBackoff = old })
 
 	u, run := seedRetryURL(t, db)
-	processAuditJob(db, svc, AuditJob{AuditRunID: run.ID, URLID: u.ID, URL: u.URL})
+	processAuditJob(auditRepo, urlRepo, svc, AuditJob{AuditRunID: run.ID, URLID: u.ID, URL: u.URL})
 
 	var got models.AuditRun
 	if err := db.First(&got, "id = ?", run.ID).Error; err != nil {
@@ -121,12 +172,14 @@ func TestProcessAuditJobRetriesRateLimit(t *testing.T) {
 func TestProcessAuditJobFailsAfterRateLimitExhausted(t *testing.T) {
 	db := connectTestDB(t)
 	svc := &flakeyPSIService{failures: 999}
+	auditRepo := &mockAuditRepository{db: db}
+	urlRepo := &mockURLRepository{db: db}
 	old := rateLimitBackoff
 	rateLimitBackoff = []time.Duration{time.Millisecond, time.Millisecond}
 	t.Cleanup(func() { rateLimitBackoff = old })
 
 	u, run := seedRetryURL(t, db)
-	processAuditJob(db, svc, AuditJob{AuditRunID: run.ID, URLID: u.ID, URL: u.URL})
+	processAuditJob(auditRepo, urlRepo, svc, AuditJob{AuditRunID: run.ID, URLID: u.ID, URL: u.URL})
 
 	var got models.AuditRun
 	if err := db.First(&got, "id = ?", run.ID).Error; err != nil {

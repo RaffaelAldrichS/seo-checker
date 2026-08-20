@@ -10,10 +10,75 @@ import (
 	"github.com/yourhandle/seo-checker/internal/database"
 	"github.com/yourhandle/seo-checker/internal/handlers"
 	"github.com/yourhandle/seo-checker/internal/models"
+	"github.com/yourhandle/seo-checker/internal/repository"
 	"github.com/yourhandle/seo-checker/internal/scheduler"
 	"gorm.io/datatypes"
 	"gorm.io/gorm"
 )
+
+// Mock URL Repository
+type mockURLRepository struct {
+	urls []models.URL
+}
+
+func (m *mockURLRepository) Create(url *models.URL) error {
+	m.urls = append(m.urls, *url)
+	return nil
+}
+func (m *mockURLRepository) List() ([]models.URL, error) {
+	return m.urls, nil
+}
+func (m *mockURLRepository) ListActive() ([]models.URL, error) {
+	var active []models.URL
+	for _, u := range m.urls {
+		if u.IsActive && u.CheckIntervalMinutes > 0 {
+			active = append(active, u)
+		}
+	}
+	return active, nil
+}
+func (m *mockURLRepository) GetByID(id uuid.UUID) (*models.URL, error) {
+	for _, u := range m.urls {
+		if u.ID == id {
+			return &u, nil
+		}
+	}
+	return nil, gorm.ErrRecordNotFound
+}
+func (m *mockURLRepository) Update(url *models.URL) error                                { return nil }
+func (m *mockURLRepository) Delete(url *models.URL) error                                { return nil }
+func (m *mockURLRepository) UpdateLastAuditAt(id uuid.UUID, timeStamp interface{}) error { return nil }
+
+// Mock Audit Repository
+type mockAuditRepository struct {
+	runs []models.AuditRun
+}
+
+func (m *mockAuditRepository) Create(auditRun *models.AuditRun) error {
+	m.runs = append(m.runs, *auditRun)
+	return nil
+}
+func (m *mockAuditRepository) CountInflightByURLID(urlID uuid.UUID) (int64, error) { return 0, nil }
+func (m *mockAuditRepository) GetHistoryByURLID(urlID uuid.UUID, limit, offset int) ([]models.AuditRun, error) {
+	return nil, nil
+}
+func (m *mockAuditRepository) GetDetailByID(id uuid.UUID, light bool) (*models.AuditRun, error) {
+	return nil, nil
+}
+func (m *mockAuditRepository) ListActive() ([]models.AuditRun, error) {
+	var active []models.AuditRun
+	for _, r := range m.runs {
+		if r.Status == "pending" || r.Status == "running" {
+			active = append(active, r)
+		}
+	}
+	return active, nil
+}
+func (m *mockAuditRepository) UpdateStatus(id uuid.UUID, status string) error     { return nil }
+func (m *mockAuditRepository) Update(id uuid.UUID, updates models.AuditRun) error { return nil }
+func (m *mockAuditRepository) UpdateWithMap(id uuid.UUID, updates map[string]interface{}) error {
+	return nil
+}
 
 func testDB(t *testing.T) (*gorm.DB, func() error) {
 	t.Helper()
@@ -50,7 +115,7 @@ func TestStartStop(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 
-	s := scheduler.New(nil, jobChan, 1*time.Second)
+	s := scheduler.New(nil, nil, nil, jobChan, 1*time.Second)
 	s.Start()
 
 	// Let it run a few ticks
@@ -77,7 +142,10 @@ func TestTickFindsDueURLs(t *testing.T) {
 	db, _ := testDB(t)
 	jobChan := make(chan handlers.AuditJob, 50)
 
-	s := scheduler.New(db, jobChan, 1*time.Minute)
+	urlRepo := repository.NewURLRepository(db)
+	auditRepo := repository.NewAuditRepository(db)
+
+	s := scheduler.New(urlRepo, auditRepo, db, jobChan, 1*time.Minute)
 
 	// Create a URL that is due (last_audit_at = 2 hours ago)
 	lastAudit := time.Now().Add(-2 * time.Hour)
@@ -106,14 +174,21 @@ func TestTickFindsDueURLs(t *testing.T) {
 	// Run tick
 	s.Tick()
 
-	// Only the due URL should be enqueued
-	select {
-	case job := <-jobChan:
-		if job.URLID != urlObj.ID {
-			t.Errorf("expected job for %s, got %s", urlObj.ID, job.URLID)
+	// Both strategies for the due URL should be enqueued (mobile + desktop)
+	strats := map[string]bool{}
+	for i := 0; i < 2; i++ {
+		select {
+		case job := <-jobChan:
+			if job.URLID != urlObj.ID {
+				t.Errorf("expected job for %s, got %s", urlObj.ID, job.URLID)
+			}
+			strats[job.Strategy] = true
+		case <-time.After(2 * time.Second):
+			t.Fatal("no job received from channel")
 		}
-	case <-time.After(2 * time.Second):
-		t.Fatal("no job received from channel")
+	}
+	if !strats["mobile"] || !strats["desktop"] {
+		t.Errorf("expected both mobile and desktop jobs, got %v", strats)
 	}
 
 	// Channel should be empty (no job for recentURL)
@@ -129,7 +204,10 @@ func TestTickPreventsDoubleSchedule(t *testing.T) {
 	db, _ := testDB(t)
 	jobChan := make(chan handlers.AuditJob, 50)
 
-	s := scheduler.New(db, jobChan, 1*time.Minute)
+	urlRepo := repository.NewURLRepository(db)
+	auditRepo := repository.NewAuditRepository(db)
+
+	s := scheduler.New(urlRepo, auditRepo, db, jobChan, 1*time.Minute)
 
 	// Create a URL that is due
 	urlObj := models.URL{
@@ -141,15 +219,18 @@ func TestTickPreventsDoubleSchedule(t *testing.T) {
 	}
 	db.Create(&urlObj)
 
-	// Insert a pending audit run for this URL
-	auditRun := models.AuditRun{
-		ID:          uuid.New(),
-		URLID:       urlObj.ID,
-		TriggeredAt: time.Now(),
-		Status:      "pending",
-		Source:      "api",
+	// Insert pending audit runs for BOTH strategies so neither is enqueued
+	for _, strategy := range []string{"mobile", "desktop"} {
+		auditRun := models.AuditRun{
+			ID:          uuid.New(),
+			URLID:       urlObj.ID,
+			TriggeredAt: time.Now(),
+			Strategy:    strategy,
+			Status:      "pending",
+			Source:      "api",
+		}
+		db.Create(&auditRun)
 	}
-	db.Create(&auditRun)
 
 	// Run tick
 	s.Tick()
@@ -166,8 +247,10 @@ func TestTickPreventsDoubleSchedule(t *testing.T) {
 func TestTickSkipsInactiveURLs(t *testing.T) {
 	db, _ := testDB(t)
 	jobChan := make(chan handlers.AuditJob, 50)
+	urlRepo := repository.NewURLRepository(db)
+	auditRepo := repository.NewAuditRepository(db)
 
-	s := scheduler.New(db, jobChan, 1*time.Minute)
+	s := scheduler.New(urlRepo, auditRepo, db, jobChan, 1*time.Minute)
 
 	// Create an inactive URL that would be due if active
 	urlObj := models.URL{
@@ -196,8 +279,10 @@ func TestTickSkipsInactiveURLs(t *testing.T) {
 func TestTickPrunesOldRawJSON(t *testing.T) {
 	db, _ := testDB(t)
 	jobChan := make(chan handlers.AuditJob, 50)
+	urlRepo := repository.NewURLRepository(db)
+	auditRepo := repository.NewAuditRepository(db)
 
-	s := scheduler.New(db, jobChan, 1*time.Minute)
+	s := scheduler.New(urlRepo, auditRepo, db, jobChan, 1*time.Minute)
 	s.SetRetentionDays(30)
 
 	u := models.URL{
