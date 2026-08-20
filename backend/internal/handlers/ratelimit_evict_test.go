@@ -16,8 +16,11 @@ func TestRateLimiterEvictsStaleBuckets(t *testing.T) {
 
 	rl := newRateLimiter(2, 60, clock)
 
-	if !rl.allow("10.0.0.1") || !rl.allow("10.0.0.1") {
-		t.Fatal("first two requests within window must be allowed")
+	if !rl.allow("10.0.0.1") {
+		t.Fatal("first request within window must be allowed")
+	}
+	if !rl.allow("10.0.0.1") {
+		t.Fatal("second request within window must be allowed")
 	}
 	if rl.allow("10.0.0.1") {
 		t.Fatal("third request within window must be rejected")
